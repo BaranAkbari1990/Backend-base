@@ -6,6 +6,8 @@ alembic>=1.14
 pydantic>=2.9
 pydantic-settings>=2.6
 email-validator>=2.2
+pyjwt>=2.10
+python-multipart>=0.0.20
 
 # dev / test
 pytest>=8.3

@@ -1,13 +1,24 @@
 from typing import Annotated
 
 from fastapi import Depends, Query
+from fastapi.security import OAuth2PasswordBearer
 from sqlalchemy.orm import Session
 
+from app.core.config import settings
 from app.db.session import get_db
+from app.models.user import User
+from app.services.auth import AuthService
 from app.services.item import ItemService
 from app.services.user import UserService
 
 DbSession = Annotated[Session, Depends(get_db)]
+
+# Reads "Authorization: Bearer <token>" and powers the "Authorize" button in /docs
+oauth2_scheme = OAuth2PasswordBearer(tokenUrl=f"{settings.API_V1_PREFIX}/auth/login")
+
+
+def get_auth_service(db: DbSession) -> AuthService:
+    return AuthService(db)
 
 
 def get_user_service(db: DbSession) -> UserService:
@@ -16,6 +27,19 @@ def get_user_service(db: DbSession) -> UserService:
 
 def get_item_service(db: DbSession) -> ItemService:
     return ItemService(db)
+
+
+AuthServiceDep = Annotated[AuthService, Depends(get_auth_service)]
+UserServiceDep = Annotated[UserService, Depends(get_user_service)]
+ItemServiceDep = Annotated[ItemService, Depends(get_item_service)]
+
+
+def get_current_user(token: Annotated[str, Depends(oauth2_scheme)], auth: AuthServiceDep) -> User:
+    """Add `CurrentUser` to an endpoint's parameters to require login."""
+    return auth.user_from_token(token)
+
+
+CurrentUser = Annotated[User, Depends(get_current_user)]
 
 
 class Pagination:
@@ -28,6 +52,4 @@ class Pagination:
         self.limit = limit
 
 
-UserServiceDep = Annotated[UserService, Depends(get_user_service)]
-ItemServiceDep = Annotated[ItemService, Depends(get_item_service)]
 PaginationDep = Annotated[Pagination, Depends()]

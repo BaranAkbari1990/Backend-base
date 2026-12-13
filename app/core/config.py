@@ -16,7 +16,7 @@ class Settings(BaseSettings):
     API_V1_PREFIX: str = "/api/v1"
 
     POSTGRES_USER: str = "postgres"
-    POSTGRES_PASSWORD: str = "postgres"
+    POSTGRES_PASSWORD: str = "Baran@09124937446"
     POSTGRES_DB: str = "backend_base"
     POSTGRES_HOST: str = "localhost"
     POSTGRES_PORT: int = 5432
@@ -25,6 +25,11 @@ class Settings(BaseSettings):
     DATABASE_URL_OVERRIDE: str | None = None
 
     CORS_ORIGINS: str = ""
+
+    # JWT: SECRET_KEY must be a long random string in every real environment
+    SECRET_KEY: str = "change-me-in-env"
+    JWT_ALGORITHM: str = "HS256"
+    ACCESS_TOKEN_EXPIRE_MINUTES: int = 60
 
     @computed_field
     @property

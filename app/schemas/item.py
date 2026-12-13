@@ -11,7 +11,7 @@ class ItemBase(BaseModel):
 
 
 class ItemCreate(ItemBase):
-    owner_id: int
+    """The owner is the logged-in user, so it is not part of the request body."""
 
 
 class ItemUpdate(BaseModel):

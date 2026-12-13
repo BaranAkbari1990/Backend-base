@@ -9,7 +9,7 @@ app/
 ├── main.py                 # Creates the FastAPI app: CORS, error handlers, routers
 ├── core/
 │   ├── config.py           # Settings read from .env
-│   ├── security.py         # Password hashing
+│   ├── security.py         # Password hashing + JWT tokens
 │   └── exceptions.py       # NotFoundError / ConflictError → HTTP responses
 ├── db/
 │   ├── base.py             # SQLAlchemy Base + created_at/updated_at mixin
@@ -22,7 +22,7 @@ app/
     ├── deps.py             # Shared dependencies (DB session, services, pagination)
     └── v1/
         ├── router.py
-        └── endpoints/      # health.py, users.py, items.py
+        └── endpoints/      # health.py, auth.py, users.py, items.py
 alembic/                    # Database migrations
 tests/                      # Pytest tests (run on SQLite, no Postgres needed)
 ```
@@ -50,21 +50,37 @@ cp .env.example .env
 docker compose up --build
 ```
 
+## Authentication (JWT)
+
+1. Register: `POST /api/v1/auth/register` with `{"email", "password", "full_name"}`
+2. Log in: `POST /api/v1/auth/login` as a **form** with `username` (your email) and `password`.
+   It returns `{"access_token": "...", "token_type": "bearer", "expires_in": 3600}`
+3. Send the token on every other request:
+   `Authorization: Bearer <access_token>`
+
+In `/docs`, click **Authorize**, enter your email and password, and every request is sent with the token.
+
+Settings in `.env`: `SECRET_KEY` (a long random string, never commit it), `JWT_ALGORITHM`, `ACCESS_TOKEN_EXPIRE_MINUTES`.
+
 ## API
 
-| Method | Path                  | What it does                         |
-|--------|-----------------------|--------------------------------------|
-| GET    | `/api/v1/health`      | API and database check               |
-| POST   | `/api/v1/users`       | Create a user                        |
-| GET    | `/api/v1/users`       | List users (`?skip=0&limit=20`)      |
-| GET    | `/api/v1/users/{id}`  | Get one user                         |
-| PATCH  | `/api/v1/users/{id}`  | Update a user                        |
-| DELETE | `/api/v1/users/{id}`  | Delete a user (and their items)      |
-| POST   | `/api/v1/items`       | Create an item                       |
-| GET    | `/api/v1/items`       | List items (`?owner_id=` filter)     |
-| GET    | `/api/v1/items/{id}`  | Get one item                         |
-| PATCH  | `/api/v1/items/{id}`  | Update an item                       |
-| DELETE | `/api/v1/items/{id}`  | Delete an item                       |
+🔒 = needs a token.
+
+| Method | Path                     | What it does                                  |
+|--------|--------------------------|-----------------------------------------------|
+| GET    | `/api/v1/health`         | API and database check                        |
+| POST   | `/api/v1/auth/register`  | Create an account                             |
+| POST   | `/api/v1/auth/login`     | Log in, get a JWT                             |
+| GET    | `/api/v1/auth/me`        | 🔒 Your own profile                           |
+| GET    | `/api/v1/users`          | 🔒 List users (`?skip=0&limit=20`)            |
+| GET    | `/api/v1/users/{id}`     | 🔒 Get one user                               |
+| PATCH  | `/api/v1/users/{id}`     | 🔒 Update **your own** account                |
+| DELETE | `/api/v1/users/{id}`     | 🔒 Delete **your own** account (and items)    |
+| POST   | `/api/v1/items`          | 🔒 Create an item (you become the owner)      |
+| GET    | `/api/v1/items`          | 🔒 List items (`?owner_id=` filter)           |
+| GET    | `/api/v1/items/{id}`     | 🔒 Get one item                               |
+| PATCH  | `/api/v1/items/{id}`     | 🔒 Update **your own** item                   |
+| DELETE | `/api/v1/items/{id}`     | 🔒 Delete **your own** item                   |
 
 ## Migrations
 
@@ -87,5 +103,6 @@ pytest
 2. Schemas in `app/schemas/`
 3. Repository in `app/repositories/` (inherit `BaseRepository`)
 4. Service in `app/services/`
-5. Endpoints in `app/api/v1/endpoints/`, then register them in `app/api/v1/router.py`
+5. Endpoints in `app/api/v1/endpoints/`, then register them in `app/api/v1/router.py`.
+   Add a `CurrentUser` parameter to any endpoint that needs login
 6. `alembic revision --autogenerate -m "..."`
