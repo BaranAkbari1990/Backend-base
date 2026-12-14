@@ -16,7 +16,8 @@ class Settings(BaseSettings):
     API_V1_PREFIX: str = "/api/v1"
 
     POSTGRES_USER: str = "postgres"
-    POSTGRES_PASSWORD: str = "Baran@09124937446"
+    # Real password goes in .env only, never in code
+    POSTGRES_PASSWORD: str = "postgres"
     POSTGRES_DB: str = "backend_base"
     POSTGRES_HOST: str = "localhost"
     POSTGRES_PORT: int = 5432
