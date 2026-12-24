@@ -17,7 +17,7 @@ class UserService:
     async def get(self, user_id: int) -> User:
         user = await self.repo.get(user_id)
         if not user:
-            raise NotFoundError(f"User {user_id} not found")
+            raise NotFoundError(f"User {user_id} not found", code="user_not_found")
         return user
 
     async def list(self, skip: int, limit: int) -> tuple[list[User], int]:
@@ -25,7 +25,7 @@ class UserService:
 
     async def create(self, payload: UserCreate) -> User:
         if await self.repo.get_by_email(payload.email):
-            raise ConflictError("Email already registered")
+            raise ConflictError("Email already registered", code="email_taken")
         data = payload.model_dump(exclude={"password"})
         # Hashing is slow CPU work; in a thread it doesn't freeze every other request.
         data["hashed_password"] = await run_in_threadpool(hash_password, payload.password)
@@ -36,7 +36,7 @@ class UserService:
         self._ensure_self(user, current_user)
         data = payload.model_dump(exclude_unset=True)
         if "email" in data and data["email"] != user.email and await self.repo.get_by_email(data["email"]):
-            raise ConflictError("Email already registered")
+            raise ConflictError("Email already registered", code="email_taken")
         if password := data.pop("password", None):
             data["hashed_password"] = await run_in_threadpool(hash_password, password)
         return await self.repo.update(user, data)

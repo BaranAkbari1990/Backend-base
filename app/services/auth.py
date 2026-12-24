@@ -19,9 +19,9 @@ class AuthService:
         # verify_password is slow on purpose, so it runs in a thread (see services/user.py).
         hashed = user.hashed_password if user else DUMMY_HASH
         if not await run_in_threadpool(verify_password, password, hashed) or not user:
-            raise UnauthorizedError("Incorrect email or password")
+            raise UnauthorizedError("Incorrect email or password", code="invalid_credentials")
         if not user.is_active:
-            raise UnauthorizedError("User is inactive")
+            raise UnauthorizedError("User is inactive", code="inactive_user")
         return Token(
             access_token=create_access_token(user.id),
             expires_in=settings.ACCESS_TOKEN_EXPIRE_MINUTES * 60,
@@ -31,5 +31,5 @@ class AuthService:
         user_id = decode_access_token(token)
         user = await self.users.get(user_id) if user_id is not None else None
         if not user or not user.is_active:
-            raise UnauthorizedError("Could not validate credentials")
+            raise UnauthorizedError("Could not validate credentials", code="invalid_token")
         return user

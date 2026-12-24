@@ -14,7 +14,7 @@ class ItemService:
     async def get(self, item_id: int) -> Item:
         item = await self.repo.get(item_id)
         if not item:
-            raise NotFoundError(f"Item {item_id} not found")
+            raise NotFoundError(f"Item {item_id} not found", code="item_not_found")
         return item
 
     async def list(self, skip: int, limit: int, owner_id: int | None = None) -> tuple[list[Item], int]:

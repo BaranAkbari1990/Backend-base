@@ -6,8 +6,9 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from app.api.v1.router import api_router
 from app.core.config import settings
-from app.core.exceptions import AppError, app_error_handler
+from app.core.exceptions import register_exception_handlers
 from app.db.session import engine
+from app.schemas.common import ErrorResponse
 
 
 @asynccontextmanager
@@ -17,7 +18,9 @@ async def lifespan(_: FastAPI) -> AsyncIterator[None]:
 
 
 def create_app() -> FastAPI:
-    app = FastAPI(title=settings.APP_NAME, debug=settings.DEBUG, version="0.1.0", lifespan=lifespan)
+    # No debug=True here on purpose: in debug mode Starlette sends the full traceback to the
+    # client instead of our error handler. Tracebacks go to the server log instead.
+    app = FastAPI(title=settings.APP_NAME, version="0.1.0", lifespan=lifespan)
 
     if settings.cors_origins_list:
         app.add_middleware(
@@ -28,8 +31,16 @@ def create_app() -> FastAPI:
             allow_headers=["*"],
         )
 
-    app.add_exception_handler(AppError, app_error_handler)
-    app.include_router(api_router, prefix=settings.API_V1_PREFIX)
+    register_exception_handlers(app)
+    app.include_router(
+        api_router,
+        prefix=settings.API_V1_PREFIX,
+        # Shown in /docs on every route: errors always come in the ErrorResponse shape
+        responses={
+            422: {"model": ErrorResponse, "description": "Validation error"},
+            "default": {"model": ErrorResponse, "description": "Any other error"},
+        },
+    )
 
     @app.get("/", include_in_schema=False)
     def root() -> dict[str, str]:
