@@ -1,18 +1,18 @@
-from collections.abc import Generator
+from collections.abc import AsyncGenerator
 
-from sqlalchemy import create_engine
-from sqlalchemy.orm import Session, sessionmaker
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 
 from app.core.config import settings
 
-engine = create_engine(settings.DATABASE_URL, pool_pre_ping=True, echo=False)
-SessionLocal = sessionmaker(bind=engine, autoflush=False, expire_on_commit=False)
+# The same postgresql+psycopg URL works for async: psycopg 3 has both modes.
+engine = create_async_engine(settings.DATABASE_URL, pool_pre_ping=True, echo=False)
+
+# expire_on_commit=False: after commit, objects keep their values. In async code a
+# lazy reload would need an `await` that attribute access can't do.
+SessionLocal = async_sessionmaker(bind=engine, autoflush=False, expire_on_commit=False)
 
 
-def get_db() -> Generator[Session, None, None]:
-    """FastAPI dependency: one DB session per request."""
-    db = SessionLocal()
-    try:
+async def get_db() -> AsyncGenerator[AsyncSession]:
+    """FastAPI dependency: one DB session per request, closed when the request ends."""
+    async with SessionLocal() as db:
         yield db
-    finally:
-        db.close()

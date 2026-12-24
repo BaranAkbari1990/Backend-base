@@ -2,7 +2,7 @@ from typing import Annotated
 
 from fastapi import Depends, Query
 from fastapi.security import OAuth2PasswordBearer
-from sqlalchemy.orm import Session
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
 from app.db.session import get_db
@@ -11,21 +11,21 @@ from app.services.auth import AuthService
 from app.services.item import ItemService
 from app.services.user import UserService
 
-DbSession = Annotated[Session, Depends(get_db)]
+DbSession = Annotated[AsyncSession, Depends(get_db)]
 
 # Reads "Authorization: Bearer <token>" and powers the "Authorize" button in /docs
 oauth2_scheme = OAuth2PasswordBearer(tokenUrl=f"{settings.API_V1_PREFIX}/auth/login")
 
 
-def get_auth_service(db: DbSession) -> AuthService:
+async def get_auth_service(db: DbSession) -> AuthService:
     return AuthService(db)
 
 
-def get_user_service(db: DbSession) -> UserService:
+async def get_user_service(db: DbSession) -> UserService:
     return UserService(db)
 
 
-def get_item_service(db: DbSession) -> ItemService:
+async def get_item_service(db: DbSession) -> ItemService:
     return ItemService(db)
 
 
@@ -34,9 +34,9 @@ UserServiceDep = Annotated[UserService, Depends(get_user_service)]
 ItemServiceDep = Annotated[ItemService, Depends(get_item_service)]
 
 
-def get_current_user(token: Annotated[str, Depends(oauth2_scheme)], auth: AuthServiceDep) -> User:
+async def get_current_user(token: Annotated[str, Depends(oauth2_scheme)], auth: AuthServiceDep) -> User:
     """Add `CurrentUser` to an endpoint's parameters to require login."""
-    return auth.user_from_token(token)
+    return await auth.user_from_token(token)
 
 
 CurrentUser = Annotated[User, Depends(get_current_user)]

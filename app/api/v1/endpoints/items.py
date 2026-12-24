@@ -8,26 +8,26 @@ router = APIRouter(prefix="/items", tags=["items"])
 
 
 @router.post("", response_model=ItemRead, status_code=status.HTTP_201_CREATED)
-def create_item(payload: ItemCreate, service: ItemServiceDep, current_user: CurrentUser):
-    return service.create(payload, current_user)
+async def create_item(payload: ItemCreate, service: ItemServiceDep, current_user: CurrentUser):
+    return await service.create(payload, current_user)
 
 
 @router.get("", response_model=Page[ItemRead])
-def list_items(service: ItemServiceDep, page: PaginationDep, _: CurrentUser, owner_id: int | None = None):
-    items, total = service.list(page.skip, page.limit, owner_id=owner_id)
+async def list_items(service: ItemServiceDep, page: PaginationDep, _: CurrentUser, owner_id: int | None = None):
+    items, total = await service.list(page.skip, page.limit, owner_id=owner_id)
     return Page(items=items, total=total, skip=page.skip, limit=page.limit)
 
 
 @router.get("/{item_id}", response_model=ItemRead)
-def get_item(item_id: int, service: ItemServiceDep, _: CurrentUser):
-    return service.get(item_id)
+async def get_item(item_id: int, service: ItemServiceDep, _: CurrentUser):
+    return await service.get(item_id)
 
 
 @router.patch("/{item_id}", response_model=ItemRead)
-def update_item(item_id: int, payload: ItemUpdate, service: ItemServiceDep, current_user: CurrentUser):
-    return service.update(item_id, payload, current_user)
+async def update_item(item_id: int, payload: ItemUpdate, service: ItemServiceDep, current_user: CurrentUser):
+    return await service.update(item_id, payload, current_user)
 
 
 @router.delete("/{item_id}", status_code=status.HTTP_204_NO_CONTENT)
-def delete_item(item_id: int, service: ItemServiceDep, current_user: CurrentUser) -> None:
-    service.delete(item_id, current_user)
+async def delete_item(item_id: int, service: ItemServiceDep, current_user: CurrentUser) -> None:
+    await service.delete(item_id, current_user)

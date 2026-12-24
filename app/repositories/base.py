@@ -1,42 +1,45 @@
 from typing import Any
 
 from sqlalchemy import func, select
-from sqlalchemy.orm import Session
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db.base import Base
 
 
 class BaseRepository[ModelT: Base]:
-    """Generic CRUD operations shared by every repository."""
+    """Generic CRUD operations shared by every repository.
+
+    Every method that talks to the database is `async` and is called with `await`.
+    """
 
     model: type[ModelT]
 
-    def __init__(self, db: Session):
+    def __init__(self, db: AsyncSession):
         self.db = db
 
-    def get(self, obj_id: int) -> ModelT | None:
-        return self.db.get(self.model, obj_id)
+    async def get(self, obj_id: Any) -> ModelT | None:
+        return await self.db.get(self.model, obj_id)
 
-    def list(self, skip: int = 0, limit: int = 100, **filters: Any) -> tuple[list[ModelT], int]:
+    async def list(self, skip: int = 0, limit: int = 100, **filters: Any) -> tuple[list[ModelT], int]:
         stmt = select(self.model).filter_by(**filters)
-        total = self.db.scalar(select(func.count()).select_from(stmt.subquery())) or 0
-        rows = self.db.scalars(stmt.order_by(self.model.id).offset(skip).limit(limit)).all()
-        return list(rows), total
+        total = await self.db.scalar(select(func.count()).select_from(stmt.subquery())) or 0
+        rows = await self.db.scalars(stmt.order_by(self.model.id).offset(skip).limit(limit))
+        return list(rows.all()), total
 
-    def create(self, data: dict[str, Any]) -> ModelT:
+    async def create(self, data: dict[str, Any]) -> ModelT:
         obj = self.model(**data)
-        self.db.add(obj)
-        self.db.commit()
-        self.db.refresh(obj)
+        self.db.add(obj)  # add() only marks the object; nothing is sent yet, so no await
+        await self.db.commit()
+        await self.db.refresh(obj)
         return obj
 
-    def update(self, obj: ModelT, data: dict[str, Any]) -> ModelT:
+    async def update(self, obj: ModelT, data: dict[str, Any]) -> ModelT:
         for field, value in data.items():
             setattr(obj, field, value)
-        self.db.commit()
-        self.db.refresh(obj)
+        await self.db.commit()
+        await self.db.refresh(obj)
         return obj
 
-    def delete(self, obj: ModelT) -> None:
-        self.db.delete(obj)
-        self.db.commit()
+    async def delete(self, obj: ModelT) -> None:
+        await self.db.delete(obj)
+        await self.db.commit()

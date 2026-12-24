@@ -1,0 +1,5 @@
+[tool.pytest.ini_options]
+# Every `async def test_...` runs on its own event loop, with no decorator needed.
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+testpaths = ["tests"]

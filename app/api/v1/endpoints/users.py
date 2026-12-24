@@ -8,21 +8,21 @@ router = APIRouter(prefix="/users", tags=["users"])
 
 
 @router.get("", response_model=Page[UserRead])
-def list_users(service: UserServiceDep, page: PaginationDep, _: CurrentUser):
-    items, total = service.list(page.skip, page.limit)
+async def list_users(service: UserServiceDep, page: PaginationDep, _: CurrentUser):
+    items, total = await service.list(page.skip, page.limit)
     return Page(items=items, total=total, skip=page.skip, limit=page.limit)
 
 
 @router.get("/{user_id}", response_model=UserRead)
-def get_user(user_id: int, service: UserServiceDep, _: CurrentUser):
-    return service.get(user_id)
+async def get_user(user_id: int, service: UserServiceDep, _: CurrentUser):
+    return await service.get(user_id)
 
 
 @router.patch("/{user_id}", response_model=UserRead)
-def update_user(user_id: int, payload: UserUpdate, service: UserServiceDep, current_user: CurrentUser):
-    return service.update(user_id, payload, current_user)
+async def update_user(user_id: int, payload: UserUpdate, service: UserServiceDep, current_user: CurrentUser):
+    return await service.update(user_id, payload, current_user)
 
 
 @router.delete("/{user_id}", status_code=status.HTTP_204_NO_CONTENT)
-def delete_user(user_id: int, service: UserServiceDep, current_user: CurrentUser) -> None:
-    service.delete(user_id, current_user)
+async def delete_user(user_id: int, service: UserServiceDep, current_user: CurrentUser) -> None:
+    await service.delete(user_id, current_user)
