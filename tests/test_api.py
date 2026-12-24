@@ -42,7 +42,9 @@ async def test_login_wrong_credentials(client):
     bad_pw = await client.post(f"{API}/auth/login", data={"username": "ali@example.com", "password": "wrong-pass"})
     no_user = await client.post(f"{API}/auth/login", data={"username": "nobody@example.com", "password": "secret123"})
     assert bad_pw.status_code == no_user.status_code == 401
-    assert bad_pw.json() == no_user.json()  # same message, so emails can't be probed
+    # same code and message, so emails can't be probed (request_id differs per request, as it should)
+    for key in ("code", "message", "details"):
+        assert bad_pw.json()["error"][key] == no_user.json()["error"][key]
 
 
 async def test_protected_routes_need_token(client):

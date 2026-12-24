@@ -87,16 +87,15 @@ def error_response(
     details: list[ErrorDetail] | None = None,
     headers: Mapping[str, str] | None = None,
 ) -> JSONResponse:
+    request_id = getattr(request.state, "request_id", None)  # set by RequestIdMiddleware
     body = ErrorResponse(
-        error=ErrorBody(
-            code=code,
-            message=message,
-            details=details or [],
-            # Filled in by the request-id middleware (piece 0.3); None until then
-            request_id=getattr(request.state, "request_id", None),
-        )
+        error=ErrorBody(code=code, message=message, details=details or [], request_id=request_id)
     )
-    return JSONResponse(status_code=status_code, content=body.model_dump(), headers=headers)
+    all_headers = dict(headers or {})
+    if request_id:
+        # Also as a header: 500 responses are built outside the middleware that adds it
+        all_headers["X-Request-ID"] = request_id
+    return JSONResponse(status_code=status_code, content=body.model_dump(), headers=all_headers)
 
 
 async def app_error_handler(request: Request, exc: AppError) -> JSONResponse:

@@ -7,6 +7,8 @@ from fastapi.middleware.cors import CORSMiddleware
 from app.api.v1.router import api_router
 from app.core.config import settings
 from app.core.exceptions import register_exception_handlers
+from app.core.logging import setup_logging
+from app.core.request_id import RequestIdMiddleware
 from app.db.session import engine
 from app.schemas.common import ErrorResponse
 
@@ -18,6 +20,8 @@ async def lifespan(_: FastAPI) -> AsyncIterator[None]:
 
 
 def create_app() -> FastAPI:
+    setup_logging(settings.LOG_LEVEL)
+
     # No debug=True here on purpose: in debug mode Starlette sends the full traceback to the
     # client instead of our error handler. Tracebacks go to the server log instead.
     app = FastAPI(title=settings.APP_NAME, version="0.1.0", lifespan=lifespan)
@@ -30,6 +34,9 @@ def create_app() -> FastAPI:
             allow_methods=["*"],
             allow_headers=["*"],
         )
+
+    # Added last, so it is the outermost layer: every request gets an id before anything else runs
+    app.add_middleware(RequestIdMiddleware)
 
     register_exception_handlers(app)
     app.include_router(
