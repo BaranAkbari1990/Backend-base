@@ -1,14 +1,17 @@
+import builtins
 import uuid
 from datetime import UTC, datetime
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.exceptions import ConflictError, NotFoundError
+from app.core.exceptions import ConflictError, NotFoundError, UnprocessableError
+from app.models.task import Task
 from app.models.task_group import TaskGroup
 from app.models.user import User
 from app.repositories.task import TaskRepository
 from app.repositories.task_group import TaskGroupRepository
-from app.schemas.task_group import OnTasks, TaskGroupCreate, TaskGroupRead, TaskGroupUpdate
+from app.schemas.common import ErrorDetail
+from app.schemas.task_group import OnTasks, TaskGroupAddTasks, TaskGroupCreate, TaskGroupRead, TaskGroupUpdate
 
 
 def to_read(group: TaskGroup, task_count: int) -> TaskGroupRead:
@@ -83,3 +86,38 @@ class TaskGroupService:
 
         # Nothing is saved until here: the tasks and the group change together, or not at all
         await self.repo.commit()
+
+    async def add_tasks(
+        self, group_id: uuid.UUID, payload: TaskGroupAddTasks, current_user: User
+    ) -> builtins.list[Task]:
+        """Puts several tasks in the group at once. All of them move, or (if any id is bad) none do."""
+        group = await self.get(group_id, current_user)
+        if group.is_archived:
+            raise ConflictError(
+                f"Group {group.name!r} is archived and takes no new tasks. Unarchive it first.",
+                code="task_group_archived",
+            )
+
+        found = await self.tasks.get_many_owned(payload.task_ids, current_user.id)
+        # Missing, deleted and other people's tasks all look the same: "not found"
+        bad = [
+            ErrorDetail(field=f"task_ids[{i}]", issue=f"task {task_id} does not exist")
+            for i, task_id in enumerate(payload.task_ids)
+            if task_id not in found
+        ]
+        if bad:
+            raise UnprocessableError(f"{len(bad)} task id(s) are not valid; no task was moved", details=bad)
+
+        # Tasks already in this group keep their place; the others join the end, in the order sent
+        position = await self.tasks.next_position(current_user.id, group.id)
+        for task_id in payload.task_ids:
+            task = found[task_id]
+            if task.group_id != group.id:
+                task.group_id = group.id
+                task.position = position
+                position += 1
+
+        await self.repo.commit()  # one transaction for every task
+        # The database set a new updated_at while saving; read the tasks back (one query) to get it
+        saved = await self.tasks.get_many_owned(payload.task_ids, current_user.id, reload=True)
+        return [saved[task_id] for task_id in payload.task_ids]

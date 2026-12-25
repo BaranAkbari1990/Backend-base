@@ -2,7 +2,8 @@ import uuid
 from datetime import UTC, datetime
 from decimal import Decimal
 
-from sqlalchemy import update
+from sqlalchemy import event, update
+from sqlalchemy.orm import Session
 
 from app.core.exceptions import ConflictError
 from app.models.task import Task
@@ -438,3 +439,98 @@ async def test_delete_group_bad_requests(client):
     r = await client.delete(f"{GROUPS}/{uuid.uuid4()}", headers=ali)
     assert r.status_code == 404
     assert (await client.get(f"{GROUPS}/{group['id']}/tasks", headers=ali)).json()["total"] == 1  # untouched
+
+
+# ---------- add many tasks to a group ----------
+
+
+async def add_to_group(client, headers, group, task_ids):
+    return await client.post(f"{GROUPS}/{group['id']}/tasks", json={"task_ids": task_ids}, headers=headers)
+
+
+async def titles_in(client, headers, group):
+    page = (await client.get(f"{GROUPS}/{group['id']}/tasks", params={"limit": 100}, headers=headers)).json()
+    return [t["title"] for t in page["items"]]
+
+
+async def test_add_tasks_to_group(client):
+    headers = await user(client)
+    work = await make_group_with_tasks(client, headers, "Work", "already here")
+    home = await make_group_with_tasks(client, headers, "Home", "from home")
+    inbox = [(await client.post(TASKS, json={"title": t}, headers=headers)).json() for t in ["x", "y"]]
+    from_home = (await client.get(f"{GROUPS}/{home['id']}/tasks", headers=headers)).json()["items"][0]
+    already = (await client.get(f"{GROUPS}/{work['id']}/tasks", headers=headers)).json()["items"][0]
+
+    ids = [inbox[1]["id"], already["id"], from_home["id"], inbox[0]["id"], inbox[1]["id"]]  # y repeated
+    r = await add_to_group(client, headers, work, ids)
+    assert r.status_code == 200, r.text
+    assert [t["title"] for t in r.json()] == ["y", "already here", "from home", "x"]  # repeat dropped
+    assert all(t["group_id"] == work["id"] for t in r.json())
+
+    # The one already here kept its place; the rest joined the end in the order sent
+    assert await titles_in(client, headers, work) == ["already here", "y", "from home", "x"]
+    assert await titles_in(client, headers, home) == []
+
+
+async def test_add_tasks_is_all_or_nothing(client):
+    ali = await user(client)
+    group = (await client.post(GROUPS, json={"name": "Work"}, headers=ali)).json()
+    good = (await client.post(TASKS, json={"title": "good"}, headers=ali)).json()
+    deleted = (await client.post(TASKS, json={"title": "deleted"}, headers=ali)).json()
+    await client.delete(f"{TASKS}/{deleted['id']}", headers=ali)
+    sara = await user(client, email="sara@example.com")
+    saras = (await client.post(TASKS, json={"title": "sara's"}, headers=sara)).json()
+    missing = str(uuid.uuid4())
+
+    r = await add_to_group(client, ali, group, [good["id"], missing, deleted["id"], saras["id"]])
+    assert r.status_code == 422
+    error = r.json()["error"]
+    assert error["code"] == "validation_error"
+    assert [d["field"] for d in error["details"]] == ["task_ids[1]", "task_ids[2]", "task_ids[3]"]
+
+    # Not even the good one moved
+    assert (await client.get(f"{TASKS}/{good['id']}", headers=ali)).json()["group_id"] is None
+    assert (await client.get(f"{TASKS}/{saras['id']}", headers=sara)).json()["group_id"] is None
+
+
+async def test_add_tasks_bad_requests(client):
+    headers = await user(client)
+    group = (await client.post(GROUPS, json={"name": "Work"}, headers=headers)).json()
+    task = (await client.post(TASKS, json={"title": "t"}, headers=headers)).json()
+
+    for body in [{}, {"task_ids": []}, {"task_ids": ["nope"]}, {"task_ids": [str(uuid.uuid4())] * 101}]:
+        r = await client.post(f"{GROUPS}/{group['id']}/tasks", json=body, headers=headers)
+        assert r.status_code == 422, body
+
+    r = await add_to_group(client, headers, {"id": str(uuid.uuid4())}, [task["id"]])
+    assert r.status_code == 404
+
+    await client.patch(f"{GROUPS}/{group['id']}", json={"is_archived": True, "version": 1}, headers=headers)
+    r = await add_to_group(client, headers, group, [task["id"]])
+    assert r.status_code == 409
+    assert r.json()["error"]["code"] == "task_group_archived"
+
+
+async def test_move_50_tasks_between_groups_in_one_transaction(client):
+    """The spec's acceptance test: 50 tasks move in one commit, and the source group keeps a correct order."""
+    headers = await user(client)
+    source = await make_group_with_tasks(client, headers, "Source", *[f"t{i:02}" for i in range(60)])
+    target = await make_group_with_tasks(client, headers, "Target", "first")
+    tasks = (await client.get(f"{GROUPS}/{source['id']}/tasks", params={"limit": 100}, headers=headers)).json()
+    moving = [t["id"] for t in tasks["items"] if int(t["title"][1:]) % 6 != 0]  # every task but t00, t06, ...
+    assert len(moving) == 50
+
+    commits = []
+    listener = lambda session: commits.append(session)  # noqa: E731
+    event.listen(Session, "after_commit", listener)
+    try:
+        r = await add_to_group(client, headers, target, moving)
+    finally:
+        event.remove(Session, "after_commit", listener)
+    assert r.status_code == 200, r.text
+    assert len(commits) == 1  # all 50 tasks were saved in a single transaction
+
+    target_titles = await titles_in(client, headers, target)
+    assert target_titles == ["first"] + [f"t{i:02}" for i in range(60) if i % 6 != 0]
+    # The 10 left behind are still in their original order
+    assert await titles_in(client, headers, source) == [f"t{i:02}" for i in range(0, 60, 6)]

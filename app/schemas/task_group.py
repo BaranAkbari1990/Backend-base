@@ -49,6 +49,20 @@ class TaskGroupUpdate(BaseModel):
         return value
 
 
+class TaskGroupAddTasks(BaseModel):
+    """Body of POST /task-groups/{id}/tasks: the tasks to put in the group, in the order they should go."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    task_ids: list[uuid.UUID] = Field(min_length=1, max_length=100)
+
+    @field_validator("task_ids")
+    @classmethod
+    def drop_repeats(cls, value: list[uuid.UUID]) -> list[uuid.UUID]:
+        # The same id twice means the same task: keep the first, so the order stays as sent
+        return list(dict.fromkeys(value))
+
+
 class TaskGroupRead(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 

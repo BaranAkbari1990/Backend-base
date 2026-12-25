@@ -3,10 +3,10 @@ import uuid
 from fastapi import APIRouter, status
 
 from app.api.deps import CurrentUser, PaginationDep, TaskGroupServiceDep, TaskServiceDep
-from app.models.task import TaskStatus
+from app.models.task import Task, TaskStatus
 from app.schemas.common import Page
 from app.schemas.task import TaskRead
-from app.schemas.task_group import OnTasks, TaskGroupCreate, TaskGroupRead, TaskGroupUpdate
+from app.schemas.task_group import OnTasks, TaskGroupAddTasks, TaskGroupCreate, TaskGroupRead, TaskGroupUpdate
 
 # Groups (like folders) for tasks. Each user only ever sees their own groups.
 router = APIRouter(prefix="/task-groups", tags=["task groups"])
@@ -68,3 +68,12 @@ async def list_group_tasks(
     return Page[TaskRead](
         items=[TaskRead.model_validate(t) for t in tasks], total=total, skip=page.skip, limit=page.limit
     )
+
+
+@router.post("/{group_id}/tasks", response_model=list[TaskRead], summary="Put several tasks in a group")
+async def add_tasks_to_group(
+    group_id: uuid.UUID, payload: TaskGroupAddTasks, service: TaskGroupServiceDep, current_user: CurrentUser
+) -> list[Task]:
+    """`{"task_ids": [...]}` (1 to 100). All or nothing: if any id is wrong, no task moves and you get a 422
+    listing the bad ones. Tasks from other groups or the inbox join the end of this group, in the order sent."""
+    return await service.add_tasks(group_id, payload, current_user)

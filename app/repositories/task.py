@@ -39,6 +39,18 @@ class TaskRepository(BaseRepository[Task]):
         page = stmt.order_by(Task.position, Task.id).offset(skip).limit(limit)
         return list((await self.db.scalars(page)).all()), total
 
+    async def get_many_owned(
+        self, task_ids: list[uuid.UUID], owner_id: int, *, reload: bool = False
+    ) -> dict[uuid.UUID, Task]:
+        """The owner's (not deleted) tasks among task_ids, by id. Ids that aren't found are simply missing.
+
+        reload=True: overwrite tasks already in memory with exactly what the database now holds.
+        """
+        stmt = self._not_deleted(select(Task).where(Task.id.in_(task_ids), Task.owner_id == owner_id))
+        if reload:
+            stmt = stmt.execution_options(populate_existing=True)
+        return {task.id: task for task in (await self.db.scalars(stmt)).all()}
+
     async def all_in_group(self, group_id: uuid.UUID) -> list[Task]:
         """Every (not deleted) task in the group, in order. No paging: for changing them all at once."""
         stmt = self._not_deleted(select(Task).where(Task.group_id == group_id))

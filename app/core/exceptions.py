@@ -51,6 +51,13 @@ class ConflictError(AppError):
     code = "conflict"
 
 
+class UnprocessableError(AppError):
+    """The request has the right shape, but what it points to is wrong (e.g. ids that don't exist)."""
+
+    status_code = status.HTTP_422_UNPROCESSABLE_CONTENT
+    code = "validation_error"
+
+
 class UnauthorizedError(AppError):
     """Not logged in, or the token is invalid."""
 
