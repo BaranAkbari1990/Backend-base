@@ -1,12 +1,14 @@
 import uuid
+from datetime import UTC, datetime
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.exceptions import ConflictError, NotFoundError
 from app.models.task_group import TaskGroup
 from app.models.user import User
+from app.repositories.task import TaskRepository
 from app.repositories.task_group import TaskGroupRepository
-from app.schemas.task_group import TaskGroupCreate, TaskGroupRead, TaskGroupUpdate
+from app.schemas.task_group import OnTasks, TaskGroupCreate, TaskGroupRead, TaskGroupUpdate
 
 
 def to_read(group: TaskGroup, task_count: int) -> TaskGroupRead:
@@ -18,6 +20,7 @@ def to_read(group: TaskGroup, task_count: int) -> TaskGroupRead:
 class TaskGroupService:
     def __init__(self, db: AsyncSession):
         self.repo = TaskGroupRepository(db)
+        self.tasks = TaskRepository(db)
 
     async def get(self, group_id: uuid.UUID, current_user: User) -> TaskGroup:
         group = await self.repo.get_owned(group_id, current_user.id)
@@ -54,3 +57,29 @@ class TaskGroupService:
             raise ConflictError(f"You already have a group called {changes['name']!r}", code="task_group_name_taken")
         group = await self.repo.update(group, changes)
         return to_read(group, await self.repo.count_tasks(group.id))
+
+    async def delete(self, group_id: uuid.UUID, current_user: User, on_tasks: OnTasks | None) -> None:
+        """Soft-deletes the group. A group with tasks needs on_tasks, so no task is lost by accident."""
+        group = await self.get(group_id, current_user)
+        tasks = await self.tasks.all_in_group(group.id)
+        if tasks and on_tasks is None:
+            raise ConflictError(
+                f"Group {group.name!r} still has {len(tasks)} task(s). Say what to do with them: "
+                "?on_tasks=unassign (move them to the inbox) or ?on_tasks=delete (delete them too).",
+                code="task_group_not_empty",
+            )
+
+        now = datetime.now(UTC)
+        if on_tasks is OnTasks.UNASSIGN:
+            # Each group has its own order, so the tasks join the end of the inbox, keeping their order
+            start = await self.tasks.next_position(current_user.id, group_id=None)
+            for offset, task in enumerate(tasks):
+                task.group_id = None
+                task.position = start + offset
+        elif on_tasks is OnTasks.DELETE:
+            for task in tasks:
+                task.deleted_at = now
+        group.deleted_at = now
+
+        # Nothing is saved until here: the tasks and the group change together, or not at all
+        await self.repo.commit()

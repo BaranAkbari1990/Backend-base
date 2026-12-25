@@ -6,7 +6,7 @@ from app.api.deps import CurrentUser, PaginationDep, TaskGroupServiceDep, TaskSe
 from app.models.task import TaskStatus
 from app.schemas.common import Page
 from app.schemas.task import TaskRead
-from app.schemas.task_group import TaskGroupCreate, TaskGroupRead, TaskGroupUpdate
+from app.schemas.task_group import OnTasks, TaskGroupCreate, TaskGroupRead, TaskGroupUpdate
 
 # Groups (like folders) for tasks. Each user only ever sees their own groups.
 router = APIRouter(prefix="/task-groups", tags=["task groups"])
@@ -41,6 +41,18 @@ async def update_group(
     """Send only the fields to change plus the `version` you loaded. 409 if the group changed since,
     or if the new name is already used by another of your groups."""
     return await service.update(group_id, payload, current_user)
+
+
+@router.delete("/{group_id}", status_code=status.HTTP_204_NO_CONTENT, summary="Delete a group")
+async def delete_group(
+    group_id: uuid.UUID,
+    service: TaskGroupServiceDep,
+    current_user: CurrentUser,
+    on_tasks: OnTasks | None = None,
+) -> None:
+    """Soft delete. If the group still has tasks you must choose: `?on_tasks=unassign` moves them to the
+    inbox, `?on_tasks=delete` deletes them too. Without it, a group with tasks gives 409 task_group_not_empty."""
+    await service.delete(group_id, current_user, on_tasks)
 
 
 @router.get("/{group_id}/tasks", response_model=Page[TaskRead], summary="List the tasks in a group")

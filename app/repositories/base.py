@@ -40,8 +40,11 @@ class BaseRepository[ModelT: Base]:
         rows = await self.db.scalars(stmt.order_by(*inspect(self.model).primary_key).offset(skip).limit(limit))
         return list(rows.all()), total
 
-    async def _commit(self) -> None:
-        """Commit, turning "the database refused it" errors into clean 409s instead of 500s."""
+    async def commit(self) -> None:
+        """Save every pending change in one transaction: all of it is saved, or none of it.
+
+        Turns "the database refused it" errors into clean 409s instead of 500s.
+        """
         try:
             await self.db.commit()
         except StaleDataError as exc:
@@ -60,14 +63,14 @@ class BaseRepository[ModelT: Base]:
     async def create(self, data: dict[str, Any]) -> ModelT:
         obj = self.model(**data)
         self.db.add(obj)  # add() only marks the object; nothing is sent yet, so no await
-        await self._commit()
+        await self.commit()
         await self.db.refresh(obj)
         return obj
 
     async def update(self, obj: ModelT, data: dict[str, Any]) -> ModelT:
         for field, value in data.items():
             setattr(obj, field, value)
-        await self._commit()
+        await self.commit()
         await self.db.refresh(obj)
         return obj
 

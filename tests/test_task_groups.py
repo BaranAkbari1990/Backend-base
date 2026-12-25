@@ -367,3 +367,74 @@ async def test_list_tasks_of_missing_or_someone_elses_group_is_404(client):
         r = await client.get(f"{GROUPS}/{group_id}/tasks", headers=headers)
         assert r.status_code == 404
         assert r.json()["error"]["code"] == "task_group_not_found"
+
+
+# ---------- delete ----------
+
+
+async def make_group_with_tasks(client, headers, name, *titles):
+    group = (await client.post(GROUPS, json={"name": name}, headers=headers)).json()
+    for title in titles:
+        await client.post(TASKS, json={"title": title, "group_id": group["id"]}, headers=headers)
+    return group
+
+
+async def test_delete_empty_group(client):
+    headers = await user(client)
+    group = (await client.post(GROUPS, json={"name": "Empty"}, headers=headers)).json()
+
+    r = await client.delete(f"{GROUPS}/{group['id']}", headers=headers)
+    assert r.status_code == 204
+    assert (await client.get(f"{GROUPS}/{group['id']}", headers=headers)).status_code == 404
+    assert (await client.get(GROUPS, headers=headers)).json()["total"] == 0
+    # The name can be used again
+    assert (await client.post(GROUPS, json={"name": "Empty"}, headers=headers)).status_code == 201
+
+
+async def test_delete_group_with_tasks_needs_on_tasks(client):
+    headers = await user(client)
+    group = await make_group_with_tasks(client, headers, "Work", "a", "b")
+
+    r = await client.delete(f"{GROUPS}/{group['id']}", headers=headers)
+    assert r.status_code == 409
+    assert r.json()["error"]["code"] == "task_group_not_empty"
+    # Nothing changed
+    assert (await client.get(f"{GROUPS}/{group['id']}/tasks", headers=headers)).json()["total"] == 2
+
+
+async def test_delete_group_unassign_moves_tasks_to_the_inbox_end(client):
+    headers = await user(client)
+    await client.post(TASKS, json={"title": "inbox 1"}, headers=headers)
+    group = await make_group_with_tasks(client, headers, "Work", "a", "b")
+
+    r = await client.delete(f"{GROUPS}/{group['id']}", params={"on_tasks": "unassign"}, headers=headers)
+    assert r.status_code == 204
+
+    tasks = (await client.get(TASKS, headers=headers)).json()["items"]
+    assert [(t["title"], t["group_id"]) for t in tasks] == [("inbox 1", None), ("a", None), ("b", None)]
+    positions = [Decimal(t["position"]) for t in tasks]
+    assert positions == sorted(positions) and len(set(positions)) == 3  # no clashes with inbox tasks
+
+
+async def test_delete_group_and_its_tasks(client):
+    headers = await user(client)
+    await client.post(TASKS, json={"title": "inbox"}, headers=headers)
+    group = await make_group_with_tasks(client, headers, "Work", "a", "b")
+
+    r = await client.delete(f"{GROUPS}/{group['id']}", params={"on_tasks": "delete"}, headers=headers)
+    assert r.status_code == 204
+    assert [t["title"] for t in (await client.get(TASKS, headers=headers)).json()["items"]] == ["inbox"]
+
+
+async def test_delete_group_bad_requests(client):
+    ali = await user(client)
+    group = await make_group_with_tasks(client, ali, "Ali's", "a")
+    sara = await user(client, email="sara@example.com")
+
+    r = await client.delete(f"{GROUPS}/{group['id']}", params={"on_tasks": "delete"}, headers=sara)
+    assert r.status_code == 404  # someone else's group
+    r = await client.delete(f"{GROUPS}/{group['id']}", params={"on_tasks": "keep"}, headers=ali)
+    assert r.status_code == 422  # not a valid choice
+    r = await client.delete(f"{GROUPS}/{uuid.uuid4()}", headers=ali)
+    assert r.status_code == 404
+    assert (await client.get(f"{GROUPS}/{group['id']}/tasks", headers=ali)).json()["total"] == 1  # untouched

@@ -39,6 +39,11 @@ class TaskRepository(BaseRepository[Task]):
         page = stmt.order_by(Task.position, Task.id).offset(skip).limit(limit)
         return list((await self.db.scalars(page)).all()), total
 
+    async def all_in_group(self, group_id: uuid.UUID) -> list[Task]:
+        """Every (not deleted) task in the group, in order. No paging: for changing them all at once."""
+        stmt = self._not_deleted(select(Task).where(Task.group_id == group_id))
+        return list((await self.db.scalars(stmt.order_by(Task.position, Task.id))).all())
+
     async def next_position(self, owner_id: int, group_id: uuid.UUID | None = None) -> Decimal:
         """One after the last task in the same group (None = the inbox), so a new task goes to the end.
 

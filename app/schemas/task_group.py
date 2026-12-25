@@ -1,6 +1,7 @@
 import uuid
 from datetime import datetime
 from decimal import Decimal
+from enum import StrEnum
 from typing import Annotated
 
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, field_validator
@@ -9,6 +10,13 @@ GroupName = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1
 GroupDescription = Annotated[str, Field(max_length=1000)]
 # A 7-character hex color like "#1a2b3c"
 Color = Annotated[str, StringConstraints(pattern=r"^#[0-9a-fA-F]{6}$")]
+
+
+class OnTasks(StrEnum):
+    """What happens to a group's tasks when the group is deleted."""
+
+    UNASSIGN = "unassign"  # the tasks move to the inbox
+    DELETE = "delete"  # the tasks are deleted too
 
 
 class TaskGroupCreate(BaseModel):
