@@ -17,7 +17,7 @@ GROUPS = f"{API}/task-groups"
 
 
 async def put_in_group(db, task_id: str, group_id: str) -> None:
-    """Moving tasks into a group has no endpoint yet (stage 2.3), so the tests do it in the database."""
+    """Moving an existing task into a group has no endpoint yet (stages 2.5 and 2.6), so tests do it in the database."""
     await db.execute(update(Task).where(Task.id == uuid.UUID(task_id)).values(group_id=uuid.UUID(group_id)))
     await db.commit()
 
@@ -270,3 +270,100 @@ async def test_update_someone_elses_group_is_404(client):
     r = await client.patch(f"{GROUPS}/{group['id']}", json={"name": "Hacked", "version": 1}, headers=sara)
     assert r.status_code == 404
     assert r.json()["error"]["code"] == "task_group_not_found"
+
+
+# ---------- tasks inside a group ----------
+
+
+async def test_create_task_in_a_group(client):
+    headers = await user(client)
+    group = (await client.post(GROUPS, json={"name": "Work"}, headers=headers)).json()
+
+    r = await client.post(TASKS, json={"title": "Report", "group_id": group["id"]}, headers=headers)
+    assert r.status_code == 201, r.text
+    assert r.json()["group_id"] == group["id"]
+    assert (await client.get(f"{GROUPS}/{group['id']}", headers=headers)).json()["task_count"] == 1
+
+    # Left out: the task goes to the inbox
+    inbox = (await client.post(TASKS, json={"title": "Loose"}, headers=headers)).json()
+    assert inbox["group_id"] is None
+
+
+async def test_each_group_has_its_own_order(client):
+    headers = await user(client)
+    work = (await client.post(GROUPS, json={"name": "Work"}, headers=headers)).json()
+    home = (await client.post(GROUPS, json={"name": "Home"}, headers=headers)).json()
+
+    async def add(title, group):
+        body = {"title": title} | ({"group_id": group["id"]} if group else {})
+        return Decimal((await client.post(TASKS, json=body, headers=headers)).json()["position"])
+
+    assert await add("w1", work) == 1
+    assert await add("i1", None) == 1  # the inbox counts on its own
+    assert await add("h1", home) == 1
+    assert await add("w2", work) == 2
+    assert await add("i2", None) == 2
+
+
+async def test_create_task_in_bad_group(client):
+    ali = await user(client)
+    group = (await client.post(GROUPS, json={"name": "Ali's"}, headers=ali)).json()
+    sara = await user(client, email="sara@example.com")
+
+    for group_id, headers in [(group["id"], sara), (str(uuid.uuid4()), ali)]:
+        r = await client.post(TASKS, json={"title": "T", "group_id": group_id}, headers=headers)
+        assert r.status_code == 404
+        assert r.json()["error"]["code"] == "task_group_not_found"
+
+    r = await client.post(TASKS, json={"title": "T", "group_id": "not-a-uuid"}, headers=ali)
+    assert r.status_code == 422
+    for headers in [ali, sara]:
+        assert (await client.get(TASKS, headers=headers)).json()["total"] == 0  # nothing was created
+
+
+async def test_archived_group_takes_no_new_tasks(client):
+    headers = await user(client)
+    group = (await client.post(GROUPS, json={"name": "Old"}, headers=headers)).json()
+    await client.patch(f"{GROUPS}/{group['id']}", json={"is_archived": True, "version": 1}, headers=headers)
+
+    r = await client.post(TASKS, json={"title": "T", "group_id": group["id"]}, headers=headers)
+    assert r.status_code == 409
+    assert r.json()["error"]["code"] == "task_group_archived"
+
+    await client.patch(f"{GROUPS}/{group['id']}", json={"is_archived": False, "version": 2}, headers=headers)
+    r = await client.post(TASKS, json={"title": "T", "group_id": group["id"]}, headers=headers)
+    assert r.status_code == 201
+
+
+async def test_list_group_tasks(client):
+    headers = await user(client)
+    work = (await client.post(GROUPS, json={"name": "Work"}, headers=headers)).json()
+    url = f"{GROUPS}/{work['id']}/tasks"
+    for title in ["a", "b", "c"]:
+        await client.post(TASKS, json={"title": title, "group_id": work["id"]}, headers=headers)
+    await client.post(TASKS, json={"title": "inbox"}, headers=headers)
+
+    page = (await client.get(url, headers=headers)).json()
+    assert page["total"] == 3
+    assert [t["title"] for t in page["items"]] == ["a", "b", "c"]  # in order, no inbox task
+
+    # pagination, status filter and deleted tasks work like GET /tasks
+    page = (await client.get(url, params={"skip": 1, "limit": 1}, headers=headers)).json()
+    assert [t["title"] for t in page["items"]] == ["b"]
+    a, b, _ = (await client.get(url, headers=headers)).json()["items"]
+    await client.post(f"{TASKS}/{a['id']}/complete", headers=headers)
+    await client.delete(f"{TASKS}/{b['id']}", headers=headers)
+    done = (await client.get(url, params={"status": "done"}, headers=headers)).json()
+    assert [t["title"] for t in done["items"]] == ["a"]
+    assert (await client.get(url, headers=headers)).json()["total"] == 2
+
+
+async def test_list_tasks_of_missing_or_someone_elses_group_is_404(client):
+    ali = await user(client)
+    group = (await client.post(GROUPS, json={"name": "Ali's"}, headers=ali)).json()
+    sara = await user(client, email="sara@example.com")
+
+    for group_id, headers in [(group["id"], sara), (str(uuid.uuid4()), ali)]:
+        r = await client.get(f"{GROUPS}/{group_id}/tasks", headers=headers)
+        assert r.status_code == 404
+        assert r.json()["error"]["code"] == "task_group_not_found"

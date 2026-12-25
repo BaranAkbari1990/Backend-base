@@ -16,10 +16,20 @@ class TaskRepository(BaseRepository[Task]):
         return await self.db.scalar(stmt)
 
     async def list_owned(
-        self, owner_id: int, skip: int, limit: int, status: TaskStatus | None = None
+        self,
+        owner_id: int,
+        skip: int,
+        limit: int,
+        status: TaskStatus | None = None,
+        group_id: uuid.UUID | None = None,
     ) -> tuple[list[Task], int]:
-        """One page of the owner's tasks, in the order they arranged them, plus how many there are in total."""
+        """One page of the owner's tasks, in the order they arranged them, plus how many there are in total.
+
+        group_id given: only that group's tasks. Left out: all tasks, whatever group they are in.
+        """
         stmt = self._not_deleted(select(Task).where(Task.owner_id == owner_id))
+        if group_id is not None:
+            stmt = stmt.where(Task.group_id == group_id)
         if status is not None:
             stmt = stmt.where(Task.status == status)
 
@@ -29,8 +39,12 @@ class TaskRepository(BaseRepository[Task]):
         page = stmt.order_by(Task.position, Task.id).offset(skip).limit(limit)
         return list((await self.db.scalars(page)).all()), total
 
-    async def next_position(self, owner_id: int) -> Decimal:
-        """One after the owner's last task, so a new task goes to the end of the list."""
-        stmt = self._not_deleted(select(func.max(Task.position)).where(Task.owner_id == owner_id))
+    async def next_position(self, owner_id: int, group_id: uuid.UUID | None = None) -> Decimal:
+        """One after the last task in the same group (None = the inbox), so a new task goes to the end.
+
+        Every group keeps its own order: positions are only compared inside one group.
+        """
+        in_group = Task.group_id.is_(None) if group_id is None else Task.group_id == group_id
+        stmt = self._not_deleted(select(func.max(Task.position)).where(Task.owner_id == owner_id, in_group))
         last: Decimal | None = await self.db.scalar(stmt)
         return (last or Decimal(0)) + 1

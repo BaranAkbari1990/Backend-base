@@ -21,6 +21,7 @@ class TaskCreate(BaseModel):
 
     title: Title
     description: Description | None = None
+    group_id: uuid.UUID | None = Field(default=None, description="Put the task in this group; leave out for the inbox")
 
 
 class TaskUpdate(BaseModel):

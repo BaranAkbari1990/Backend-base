@@ -2,8 +2,10 @@ import uuid
 
 from fastapi import APIRouter, status
 
-from app.api.deps import CurrentUser, PaginationDep, TaskGroupServiceDep
+from app.api.deps import CurrentUser, PaginationDep, TaskGroupServiceDep, TaskServiceDep
+from app.models.task import TaskStatus
 from app.schemas.common import Page
+from app.schemas.task import TaskRead
 from app.schemas.task_group import TaskGroupCreate, TaskGroupRead, TaskGroupUpdate
 
 # Groups (like folders) for tasks. Each user only ever sees their own groups.
@@ -39,3 +41,18 @@ async def update_group(
     """Send only the fields to change plus the `version` you loaded. 409 if the group changed since,
     or if the new name is already used by another of your groups."""
     return await service.update(group_id, payload, current_user)
+
+
+@router.get("/{group_id}/tasks", response_model=Page[TaskRead], summary="List the tasks in a group")
+async def list_group_tasks(
+    group_id: uuid.UUID,
+    service: TaskServiceDep,
+    current_user: CurrentUser,
+    page: PaginationDep,
+    status: TaskStatus | None = None,
+) -> Page[TaskRead]:
+    """The group's tasks in their order inside this group (by position). 404 if the group isn't yours."""
+    tasks, total = await service.list_in_group(group_id, current_user, page.skip, page.limit, status)
+    return Page[TaskRead](
+        items=[TaskRead.model_validate(t) for t in tasks], total=total, skip=page.skip, limit=page.limit
+    )
