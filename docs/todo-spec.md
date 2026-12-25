@@ -25,7 +25,7 @@
 - ✅ **۱.۱** مدل `Task` + مهاجرت + `POST /tasks` (ساخت) + `GET /tasks/{id}`
 - ✅ **۱.۲** `GET /tasks` (لیست، صفحه‌بندی، فیلتر `?status=`)
 - ✅ **۱.۳** `PATCH /tasks/{id}` (ویرایش جزئی با `version`)
-- ⬜ **۱.۴** `DELETE /tasks/{id}` (حذف نرم)
+- ✅ **۱.۴** `DELETE /tasks/{id}` (حذف نرم)
 - ⬜ **۱.۵** `POST /tasks/{id}/complete` و `/reopen`
 
 استیج‌های بعدی وقتی شروع شوند به تکه‌ها تقسیم می‌شوند.

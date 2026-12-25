@@ -43,3 +43,8 @@ class TaskService:
         # SQLAlchemy raises the version by one itself; if another request saved in the
         # tiny gap since our check, the repository turns that into the same 409.
         return await self.repo.update(task, changes)
+
+    async def delete(self, task_id: uuid.UUID, current_user: User) -> None:
+        # get() already hides deleted tasks, so deleting twice is a 404 the second time
+        task = await self.get(task_id, current_user)
+        await self.repo.soft_delete(task)

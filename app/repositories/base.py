@@ -1,3 +1,4 @@
+from datetime import UTC, datetime
 from typing import Any
 
 from sqlalchemy import Select, func, inspect, select
@@ -61,5 +62,12 @@ class BaseRepository[ModelT: Base]:
         return obj
 
     async def delete(self, obj: ModelT) -> None:
+        """Hard delete: the row is gone for good. Soft-deletable models use soft_delete instead."""
         await self.db.delete(obj)
         await self.db.commit()
+
+    async def soft_delete(self, obj: ModelT) -> None:
+        """Marks the row as deleted. It stays in the table, but get() and list() no longer see it."""
+        if not isinstance(obj, SoftDeleteMixin):
+            raise TypeError(f"{type(obj).__name__} has no deleted_at column; use delete()")
+        await self.update(obj, {"deleted_at": datetime.now(UTC)})

@@ -1,9 +1,8 @@
-import uuid
-from datetime import UTC, datetime
+                import uuid
 from decimal import Decimal
 
 import pytest
-from sqlalchemy import update
+from sqlalchemy import select, update
 
 from app.core.exceptions import ConflictError
 from app.models.task import Task, TaskStatus
@@ -168,12 +167,10 @@ async def test_list_filter_by_status(client, db):
     assert done["total"] == 1
 
 
-async def test_list_hides_deleted_tasks(client, db):
+async def test_list_hides_deleted_tasks(client):
     headers = await user(client)
     a, b = await make_tasks(client, headers, "Keep", "Gone")
-    # No delete endpoint until piece 1.4, so soft-delete straight in the database
-    await db.execute(update(Task).where(Task.id == uuid.UUID(b["id"])).values(deleted_at=datetime.now(UTC)))
-    await db.commit()
+    await client.delete(f"{TASKS}/{b['id']}", headers=headers)
 
     page = (await client.get(TASKS, headers=headers)).json()
     assert [t["title"] for t in page["items"]] == ["Keep"]
@@ -276,3 +273,57 @@ async def test_update_someone_elses_task_is_404(client):
     r = await client.patch(f"{TASKS}/{task['id']}", json={"title": "Hacked", "version": 1}, headers=sara)
     assert r.status_code == 404
     assert (await client.get(f"{TASKS}/{task['id']}", headers=ali)).json()["title"] == "Ali's"
+
+
+# ---------- delete ----------
+
+
+async def test_delete_task(client):
+    headers = await user(client)
+    [task] = await make_tasks(client, headers, "Bye")
+    url = f"{TASKS}/{task['id']}"
+
+    r = await client.delete(url, headers=headers)
+    assert r.status_code == 204
+    assert r.content == b""  # 204 = success with no body
+
+    # From now on it's gone everywhere
+    assert (await client.get(url, headers=headers)).status_code == 404
+    assert (await client.patch(url, json={"title": "x", "version": 2}, headers=headers)).status_code == 404
+    assert (await client.delete(url, headers=headers)).status_code == 404  # deleting twice
+    assert (await client.get(TASKS, headers=headers)).json()["total"] == 0
+
+
+async def test_delete_is_soft_the_row_stays(client, db):
+    headers = await user(client)
+    [task] = await make_tasks(client, headers, "Recoverable")
+    await client.delete(f"{TASKS}/{task['id']}", headers=headers)
+
+    # Read the table directly, without the repository's "not deleted" filter
+    row = (await db.execute(select(Task).where(Task.id == uuid.UUID(task["id"])))).scalar_one()
+    assert row.title == "Recoverable"
+    assert row.deleted_at is not None
+
+
+async def test_delete_someone_elses_task_is_404(client):
+    ali = await user(client)
+    sara = await user(client, email="sara@example.com")
+    [task] = await make_tasks(client, ali, "Ali's")
+    assert (await client.delete(f"{TASKS}/{task['id']}", headers=sara)).status_code == 404
+    assert (await client.get(f"{TASKS}/{task['id']}", headers=ali)).status_code == 200  # still there
+
+
+async def test_new_task_position_ignores_deleted_ones(client):
+    headers = await user(client)
+    first, second = await make_tasks(client, headers, "1", "2")
+    await client.delete(f"{TASKS}/{second['id']}", headers=headers)
+    [third] = await make_tasks(client, headers, "3")
+    assert Decimal(third["position"]) == Decimal(first["position"]) + 1
+
+
+async def test_soft_delete_refuses_models_without_deleted_at(db):
+    from app.models.item import Item
+    from app.repositories.item import ItemRepository
+
+    with pytest.raises(TypeError):
+        await ItemRepository(db).soft_delete(Item(title="x", owner_id=1))

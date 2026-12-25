@@ -41,3 +41,9 @@ async def update_task(
 ) -> Task:
     """Send only the fields to change plus the `version` you loaded. 409 if the task changed since."""
     return await service.update(task_id, payload, current_user)
+
+
+@router.delete("/{task_id}", status_code=status.HTTP_204_NO_CONTENT, summary="Delete a task")
+async def delete_task(task_id: uuid.UUID, service: TaskServiceDep, current_user: CurrentUser) -> None:
+    """Soft delete: the task disappears from every list and lookup, but the row is kept."""
+    await service.delete(task_id, current_user)
