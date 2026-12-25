@@ -78,3 +78,20 @@ async def test_unexpected_error_hides_internals(client):
     err = assert_error_shape(r, 500, "internal_error")
     assert "hunter2" not in r.text
     assert err["message"] == "Something went wrong on our side"
+
+
+async def test_health_says_503_when_database_is_down(client):
+    from sqlalchemy.exc import OperationalError
+
+    class DeadSession:
+        async def execute(self, *args, **kwargs):
+            raise OperationalError("SELECT 1", {}, ConnectionRefusedError("connection refused"))
+
+    async def dead_db():
+        yield DeadSession()
+
+    app.dependency_overrides[get_db] = dead_db
+    r = await client.get(f"{API}/health")
+    err = assert_error_shape(r, 503, "database_unreachable")
+    assert "connection refused" not in r.text  # the cause is logged, not sent to the client
+    assert err["request_id"] == r.headers["x-request-id"]

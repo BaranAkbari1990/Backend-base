@@ -66,6 +66,13 @@ class ForbiddenError(AppError):
     code = "forbidden"
 
 
+class ServiceUnavailableError(AppError):
+    """We are fine, but something we depend on (e.g. the database) is not. Try again later."""
+
+    status_code = status.HTTP_503_SERVICE_UNAVAILABLE
+    code = "service_unavailable"
+
+
 # ---------- turning errors into responses ----------
 
 # Codes for errors FastAPI/Starlette raise themselves (unknown route, missing token, ...)
