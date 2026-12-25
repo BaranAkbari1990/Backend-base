@@ -22,7 +22,7 @@
 - ✅ **۰.۵** ruff + mypy با تنظیمات در `pyproject.toml`
 
 ### استیج ۱ — تسک
-- ⬜ **۱.۱** مدل `Task` + مهاجرت + `POST /tasks` (ساخت) + `GET /tasks/{id}`
+- ✅ **۱.۱** مدل `Task` + مهاجرت + `POST /tasks` (ساخت) + `GET /tasks/{id}`
 - ⬜ **۱.۲** `GET /tasks` (لیست، صفحه‌بندی، فیلتر `?status=`)
 - ⬜ **۱.۳** `PATCH /tasks/{id}` (ویرایش جزئی با `version`)
 - ⬜ **۱.۴** `DELETE /tasks/{id}` (حذف نرم)

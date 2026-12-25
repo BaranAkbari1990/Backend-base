@@ -1,15 +1,16 @@
 from typing import Any
 
-from sqlalchemy import func, inspect, select
+from sqlalchemy import Select, func, inspect, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.db.base import Base
+from app.db.base import Base, SoftDeleteMixin
 
 
 class BaseRepository[ModelT: Base]:
     """Generic CRUD operations shared by every repository.
 
     Every method that talks to the database is `async` and is called with `await`.
+    For models with SoftDeleteMixin, soft-deleted rows are invisible to get() and list().
     """
 
     model: type[ModelT]
@@ -17,11 +18,20 @@ class BaseRepository[ModelT: Base]:
     def __init__(self, db: AsyncSession):
         self.db = db
 
+    def _not_deleted[S: Select[Any]](self, stmt: S) -> S:
+        """Adds "deleted_at IS NULL" for soft-deletable models. Every query goes through here."""
+        if issubclass(self.model, SoftDeleteMixin):
+            stmt = stmt.where(self.model.deleted_at.is_(None))
+        return stmt
+
     async def get(self, obj_id: Any) -> ModelT | None:
-        return await self.db.get(self.model, obj_id)
+        obj = await self.db.get(self.model, obj_id)
+        if isinstance(obj, SoftDeleteMixin) and obj.deleted_at is not None:
+            return None
+        return obj
 
     async def list(self, skip: int = 0, limit: int = 100, **filters: Any) -> tuple[list[ModelT], int]:
-        stmt = select(self.model).filter_by(**filters)
+        stmt = self._not_deleted(select(self.model).filter_by(**filters))
         total = await self.db.scalar(select(func.count()).select_from(stmt.subquery())) or 0
         rows = await self.db.scalars(stmt.order_by(*inspect(self.model).primary_key).offset(skip).limit(limit))
         return list(rows.all()), total
