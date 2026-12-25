@@ -3,7 +3,7 @@ from datetime import datetime
 from decimal import Decimal
 from typing import Annotated
 
-from pydantic import BaseModel, ConfigDict, Field, StringConstraints
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints, field_validator
 
 GroupName = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=100)]
 GroupDescription = Annotated[str, Field(max_length=1000)]
@@ -15,6 +15,30 @@ class TaskGroupCreate(BaseModel):
     name: GroupName
     description: GroupDescription | None = None
     color: Color | None = None
+
+
+class TaskGroupUpdate(BaseModel):
+    """PATCH body: send only what you want to change, plus the version you last saw.
+
+    Leaving a field out keeps it. "description": null or "color": null clears it.
+    "is_archived": true archives the group (it then takes no new tasks); false brings it back.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    name: GroupName | None = None
+    description: GroupDescription | None = None
+    color: Color | None = None
+    is_archived: bool | None = None
+    version: int = Field(ge=1, description="The group's version when you loaded it")
+
+    @field_validator("name", "is_archived")
+    @classmethod
+    def not_null(cls, value: object) -> object:
+        # Leaving these out is fine (unchanged), but they can't be emptied
+        if value is None:
+            raise ValueError("can't be null; leave it out to keep the current value")
+        return value
 
 
 class TaskGroupRead(BaseModel):

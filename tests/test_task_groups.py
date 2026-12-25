@@ -98,7 +98,7 @@ async def test_database_unique_index_is_a_409_not_a_500(client, db):
     owner = await db.get(User, group["owner_id"])
     service = TaskGroupService(db)
 
-    async def no_check(owner_id: int, name: str) -> bool:
+    async def no_check(owner_id: int, name: str, exclude_id: uuid.UUID | None = None) -> bool:
         return False  # pretend the check ran before the other request committed
 
     service.repo.name_taken = no_check  # type: ignore[method-assign]
@@ -178,3 +178,95 @@ async def test_list_groups_pagination_and_privacy(client):
     assert [g["name"] for g in page["items"]] == ["B"]
 
     assert [g["name"] for g in (await client.get(GROUPS, headers=sara)).json()["items"]] == ["Sara's"]
+
+
+# ---------- update ----------
+
+
+async def test_update_group_only_changes_what_was_sent(client):
+    headers = await user(client)
+    group = (await client.post(GROUPS, json={"name": "Work", "color": "#000000"}, headers=headers)).json()
+    url = f"{GROUPS}/{group['id']}"
+
+    r = await client.patch(url, json={"name": "  Job  ", "description": "office", "version": 1}, headers=headers)
+    assert r.status_code == 200, r.text
+    updated = r.json()
+    assert updated["name"] == "Job"  # trimmed
+    assert updated["description"] == "office"
+    assert updated["color"] == "#000000"  # not sent, so kept
+    assert updated["version"] == 2
+    assert updated["position"] == group["position"]
+
+    # null clears the optional fields
+    r = await client.patch(url, json={"color": None, "description": None, "version": 2}, headers=headers)
+    assert (r.json()["color"], r.json()["description"]) == (None, None)
+
+
+async def test_archive_and_unarchive_group(client):
+    headers = await user(client)
+    group = (await client.post(GROUPS, json={"name": "Old"}, headers=headers)).json()
+    url = f"{GROUPS}/{group['id']}"
+
+    archived = (await client.patch(url, json={"is_archived": True, "version": 1}, headers=headers)).json()
+    assert (archived["is_archived"], archived["version"]) == (True, 2)
+    # Archived groups still show up in the list (only deleted ones disappear)
+    assert [g["is_archived"] for g in (await client.get(GROUPS, headers=headers)).json()["items"]] == [True]
+
+    back = (await client.patch(url, json={"is_archived": False, "version": 2}, headers=headers)).json()
+    assert back["is_archived"] is False
+
+
+async def test_update_group_with_old_version_is_409(client):
+    headers = await user(client)
+    group = (await client.post(GROUPS, json={"name": "Shared"}, headers=headers)).json()
+    url = f"{GROUPS}/{group['id']}"
+
+    phone = await client.patch(url, json={"name": "From phone", "version": 1}, headers=headers)
+    laptop = await client.patch(url, json={"name": "From laptop", "version": 1}, headers=headers)
+    assert phone.status_code == 200
+    assert laptop.status_code == 409
+    assert laptop.json()["error"]["code"] == "version_conflict"
+    assert (await client.get(url, headers=headers)).json()["name"] == "From phone"
+
+
+async def test_rename_group_to_a_taken_name_is_409(client):
+    headers = await user(client)
+    await client.post(GROUPS, json={"name": "Work"}, headers=headers)
+    home = (await client.post(GROUPS, json={"name": "Home"}, headers=headers)).json()
+    url = f"{GROUPS}/{home['id']}"
+
+    r = await client.patch(url, json={"name": "Work", "version": 1}, headers=headers)
+    assert r.status_code == 409
+    assert r.json()["error"]["code"] == "task_group_name_taken"
+
+    # Keeping its own name is not a clash
+    assert (await client.patch(url, json={"name": "Home", "version": 1}, headers=headers)).status_code == 200
+
+
+async def test_update_group_validation(client):
+    headers = await user(client)
+    group = (await client.post(GROUPS, json={"name": "G"}, headers=headers)).json()
+    url = f"{GROUPS}/{group['id']}"
+    bad_bodies = [
+        {"name": "x"},  # no version
+        {"name": None, "version": 1},
+        {"name": "   ", "version": 1},
+        {"is_archived": None, "version": 1},
+        {"color": "blue", "version": 1},
+        {"position": 5, "version": 1},  # not editable here
+        {"owner_id": 2, "version": 1},
+        {"name": "x", "version": 0},
+    ]
+    for body in bad_bodies:
+        r = await client.patch(url, json=body, headers=headers)
+        assert r.status_code == 422, body
+    assert (await client.get(url, headers=headers)).json()["version"] == 1  # nothing changed
+
+
+async def test_update_someone_elses_group_is_404(client):
+    ali = await user(client)
+    group = (await client.post(GROUPS, json={"name": "Ali's"}, headers=ali)).json()
+    sara = await user(client, email="sara@example.com")
+    r = await client.patch(f"{GROUPS}/{group['id']}", json={"name": "Hacked", "version": 1}, headers=sara)
+    assert r.status_code == 404
+    assert r.json()["error"]["code"] == "task_group_not_found"

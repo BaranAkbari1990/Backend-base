@@ -15,8 +15,11 @@ class TaskGroupRepository(BaseRepository[TaskGroup]):
         stmt = self._not_deleted(select(TaskGroup).where(TaskGroup.id == group_id, TaskGroup.owner_id == owner_id))
         return await self.db.scalar(stmt)
 
-    async def name_taken(self, owner_id: int, name: str) -> bool:
+    async def name_taken(self, owner_id: int, name: str, exclude_id: uuid.UUID | None = None) -> bool:
+        """Does the owner already have a live group with this name? (exclude_id: ignore this group itself)"""
         stmt = self._not_deleted(select(TaskGroup.id).where(TaskGroup.owner_id == owner_id, TaskGroup.name == name))
+        if exclude_id is not None:
+            stmt = stmt.where(TaskGroup.id != exclude_id)
         return await self.db.scalar(stmt) is not None
 
     async def next_position(self, owner_id: int) -> Decimal:

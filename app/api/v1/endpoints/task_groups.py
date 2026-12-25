@@ -4,7 +4,7 @@ from fastapi import APIRouter, status
 
 from app.api.deps import CurrentUser, PaginationDep, TaskGroupServiceDep
 from app.schemas.common import Page
-from app.schemas.task_group import TaskGroupCreate, TaskGroupRead
+from app.schemas.task_group import TaskGroupCreate, TaskGroupRead, TaskGroupUpdate
 
 # Groups (like folders) for tasks. Each user only ever sees their own groups.
 router = APIRouter(prefix="/task-groups", tags=["task groups"])
@@ -30,3 +30,12 @@ async def list_groups(
 @router.get("/{group_id}", response_model=TaskGroupRead, summary="Get one group")
 async def get_group(group_id: uuid.UUID, service: TaskGroupServiceDep, current_user: CurrentUser) -> TaskGroupRead:
     return await service.get_read(group_id, current_user)
+
+
+@router.patch("/{group_id}", response_model=TaskGroupRead, summary="Change or archive a group")
+async def update_group(
+    group_id: uuid.UUID, payload: TaskGroupUpdate, service: TaskGroupServiceDep, current_user: CurrentUser
+) -> TaskGroupRead:
+    """Send only the fields to change plus the `version` you loaded. 409 if the group changed since,
+    or if the new name is already used by another of your groups."""
+    return await service.update(group_id, payload, current_user)

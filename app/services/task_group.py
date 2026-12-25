@@ -6,7 +6,7 @@ from app.core.exceptions import ConflictError, NotFoundError
 from app.models.task_group import TaskGroup
 from app.models.user import User
 from app.repositories.task_group import TaskGroupRepository
-from app.schemas.task_group import TaskGroupCreate, TaskGroupRead
+from app.schemas.task_group import TaskGroupCreate, TaskGroupRead, TaskGroupUpdate
 
 
 def to_read(group: TaskGroup, task_count: int) -> TaskGroupRead:
@@ -39,3 +39,18 @@ class TaskGroupService:
         position = await self.repo.next_position(current_user.id)
         group = await self.repo.create({**payload.model_dump(), "owner_id": current_user.id, "position": position})
         return to_read(group, 0)  # a brand-new group has no tasks
+
+    async def update(self, group_id: uuid.UUID, payload: TaskGroupUpdate, current_user: User) -> TaskGroupRead:
+        group = await self.get(group_id, current_user)
+        if payload.version != group.version:
+            # The client edited an old copy: refuse instead of overwriting newer changes
+            raise ConflictError(
+                f"Group was changed since you loaded it (you have version {payload.version}, "
+                f"the current one is {group.version}). Load it again and retry.",
+                code="version_conflict",
+            )
+        changes = payload.model_dump(exclude_unset=True, exclude={"version"})
+        if "name" in changes and await self.repo.name_taken(current_user.id, changes["name"], exclude_id=group.id):
+            raise ConflictError(f"You already have a group called {changes['name']!r}", code="task_group_name_taken")
+        group = await self.repo.update(group, changes)
+        return to_read(group, await self.repo.count_tasks(group.id))

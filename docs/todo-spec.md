@@ -30,7 +30,7 @@
 
 ### استیج ۲ — گروه‌بندی تسک‌ها
 - ✅ **۲.۱** مدل `TaskGroup` + `group_id` روی Task + مهاجرت + ساخت، دیدن یکی، و لیست گروه‌ها (با `task_count`)
-- ⬜ **۲.۲** `PATCH /task-groups/{id}` (ویرایش، آرشیو، با `version`)
+- ✅ **۲.۲** `PATCH /task-groups/{id}` (ویرایش، آرشیو، با `version`)
 - ⬜ **۲.۳** ساخت تسک داخل گروه + `GET /task-groups/{id}/tasks` (ترتیب مستقل در هر گروه)
 - ⬜ **۲.۴** `DELETE /task-groups/{id}?on_tasks=unassign|delete`
 - ⬜ **۲.۵** افزودن دسته‌ای `POST /task-groups/{id}/tasks` (اتمیک)
