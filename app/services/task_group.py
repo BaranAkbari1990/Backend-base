@@ -64,7 +64,7 @@ class TaskGroupService:
     async def delete(self, group_id: uuid.UUID, current_user: User, on_tasks: OnTasks | None) -> None:
         """Soft-deletes the group. A group with tasks needs on_tasks, so no task is lost by accident."""
         group = await self.get(group_id, current_user)
-        tasks = await self.tasks.all_in_group(group.id)
+        tasks = await self.tasks.all_in_list(current_user.id, group.id)
         if tasks and on_tasks is None:
             raise ConflictError(
                 f"Group {group.name!r} still has {len(tasks)} task(s). Say what to do with them: "

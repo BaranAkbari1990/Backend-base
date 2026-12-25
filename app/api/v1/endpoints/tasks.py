@@ -5,7 +5,7 @@ from fastapi import APIRouter, status
 from app.api.deps import CurrentUser, PaginationDep, TaskServiceDep
 from app.models.task import Task, TaskStatus
 from app.schemas.common import Page
-from app.schemas.task import TaskCreate, TaskRead, TaskUpdate
+from app.schemas.task import TaskCreate, TaskMove, TaskRead, TaskUpdate
 
 # Every route needs login, and each user only ever sees their own tasks.
 router = APIRouter(prefix="/tasks", tags=["tasks"])
@@ -59,3 +59,11 @@ async def complete_task(task_id: uuid.UUID, service: TaskServiceDep, current_use
 async def reopen_task(task_id: uuid.UUID, service: TaskServiceDep, current_user: CurrentUser) -> Task:
     """Sets status back to todo and clears completed_at. Already todo? Nothing changes."""
     return await service.reopen(task_id, current_user)
+
+
+@router.post("/{task_id}/move", response_model=TaskRead, summary="Move a task")
+async def move_task(task_id: uuid.UUID, payload: TaskMove, service: TaskServiceDep, current_user: CurrentUser) -> Task:
+    """`{"group_id": ..., "after_task_id": ...}`. group_id null = the inbox; left out = stay in this list.
+    after_task_id null or left out = first in the list. Only this task gets a new position (the midpoint of
+    its neighbours), unless there is no room left between them: then the whole list is renumbered."""
+    return await service.move(task_id, payload, current_user)

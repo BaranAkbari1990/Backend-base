@@ -1,7 +1,7 @@
 import uuid
 from decimal import Decimal
 
-from sqlalchemy import func, select
+from sqlalchemy import ColumnElement, func, or_, select
 
 from app.models.task import Task, TaskStatus
 from app.repositories.base import BaseRepository
@@ -51,17 +51,34 @@ class TaskRepository(BaseRepository[Task]):
             stmt = stmt.execution_options(populate_existing=True)
         return {task.id: task for task in (await self.db.scalars(stmt)).all()}
 
-    async def all_in_group(self, group_id: uuid.UUID) -> list[Task]:
-        """Every (not deleted) task in the group, in order. No paging: for changing them all at once."""
-        stmt = self._not_deleted(select(Task).where(Task.group_id == group_id))
-        return list((await self.db.scalars(stmt.order_by(Task.position, Task.id))).all())
+    @staticmethod
+    def _in_list(owner_id: int, group_id: uuid.UUID | None) -> ColumnElement[bool]:
+        """The owner's tasks in one list: a group, or the inbox when group_id is None.
 
-    async def next_position(self, owner_id: int, group_id: uuid.UUID | None = None) -> Decimal:
-        """One after the last task in the same group (None = the inbox), so a new task goes to the end.
-
-        Every group keeps its own order: positions are only compared inside one group.
+        Every list keeps its own order: positions are only ever compared inside one list.
         """
         in_group = Task.group_id.is_(None) if group_id is None else Task.group_id == group_id
-        stmt = self._not_deleted(select(func.max(Task.position)).where(Task.owner_id == owner_id, in_group))
+        return (Task.owner_id == owner_id) & in_group
+
+    async def all_in_list(self, owner_id: int, group_id: uuid.UUID | None) -> list[Task]:
+        """Every (not deleted) task in the list, in order. No paging: for changing them all at once."""
+        stmt = self._not_deleted(select(Task).where(self._in_list(owner_id, group_id)))
+        return list((await self.db.scalars(stmt.order_by(Task.position, Task.id))).all())
+
+    async def next_in_list(
+        self, owner_id: int, group_id: uuid.UUID | None, after: Task | None, skip: Task
+    ) -> Task | None:
+        """The task that comes right after `after` in the list (the first one if after is None), ignoring `skip`."""
+        stmt = self._not_deleted(select(Task).where(self._in_list(owner_id, group_id), Task.id != skip.id))
+        if after is not None:
+            # "Later in the order": a bigger position, or the same position and a bigger id (the tie-breaker)
+            stmt = stmt.where(
+                or_(Task.position > after.position, (Task.position == after.position) & (Task.id > after.id))
+            )
+        return await self.db.scalar(stmt.order_by(Task.position, Task.id).limit(1))
+
+    async def next_position(self, owner_id: int, group_id: uuid.UUID | None = None) -> Decimal:
+        """One after the last task in the same list (None = the inbox), so a new task goes to the end."""
+        stmt = self._not_deleted(select(func.max(Task.position)).where(self._in_list(owner_id, group_id)))
         last: Decimal | None = await self.db.scalar(stmt)
         return (last or Decimal(0)) + 1

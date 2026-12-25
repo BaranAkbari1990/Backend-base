@@ -48,6 +48,19 @@ class TaskUpdate(BaseModel):
         return value
 
 
+class TaskMove(BaseModel):
+    """Body of POST /tasks/{id}/move.
+
+    group_id: the list to move to; null means the inbox. Leave it out to stay in the current list.
+    after_task_id: the task to go right after (it must be in that list); null or left out means first.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    group_id: uuid.UUID | None = None
+    after_task_id: uuid.UUID | None = None
+
+
 class TaskRead(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 

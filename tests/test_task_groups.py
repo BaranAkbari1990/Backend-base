@@ -534,3 +534,108 @@ async def test_move_50_tasks_between_groups_in_one_transaction(client):
     assert target_titles == ["first"] + [f"t{i:02}" for i in range(60) if i % 6 != 0]
     # The 10 left behind are still in their original order
     assert await titles_in(client, headers, source) == [f"t{i:02}" for i in range(0, 60, 6)]
+
+
+# ---------- move one task ----------
+
+
+async def move(client, headers, task, **body):
+    return await client.post(f"{TASKS}/{task['id']}/move", json=body, headers=headers)
+
+
+async def inbox_titles(client, headers):
+    tasks = (await client.get(TASKS, params={"limit": 100}, headers=headers)).json()["items"]
+    return [t["title"] for t in tasks if t["group_id"] is None]
+
+
+async def test_move_inside_the_same_list(client):
+    headers = await user(client)
+    a, b, c = [(await client.post(TASKS, json={"title": t}, headers=headers)).json() for t in "abc"]
+
+    r = await move(client, headers, c, after_task_id=a["id"])  # between a (1) and b (2)
+    assert r.status_code == 200, r.text
+    assert Decimal(r.json()["position"]) == Decimal("1.5")
+    assert r.json()["version"] == 2
+    assert await inbox_titles(client, headers) == ["a", "c", "b"]
+
+    await move(client, headers, a, after_task_id=b["id"])  # to the bottom
+    assert await inbox_titles(client, headers) == ["c", "b", "a"]
+
+    await move(client, headers, b)  # no after_task_id: to the top
+    assert await inbox_titles(client, headers) == ["b", "c", "a"]
+
+
+async def test_move_to_another_group_and_back_to_the_inbox(client):
+    headers = await user(client)
+    work = await make_group_with_tasks(client, headers, "Work", "w1", "w2")
+    w1, w2 = (await client.get(f"{GROUPS}/{work['id']}/tasks", headers=headers)).json()["items"]
+    task = (await client.post(TASKS, json={"title": "x"}, headers=headers)).json()
+
+    r = await move(client, headers, task, group_id=work["id"], after_task_id=w1["id"])
+    assert r.json()["group_id"] == work["id"]
+    assert await titles_in(client, headers, work) == ["w1", "x", "w2"]
+    assert await inbox_titles(client, headers) == []
+
+    # group_id null = the inbox
+    r = await move(client, headers, w2, group_id=None)
+    assert r.json()["group_id"] is None
+    assert await titles_in(client, headers, work) == ["w1", "x"]
+    assert await inbox_titles(client, headers) == ["w2"]
+
+
+async def test_move_renumbers_when_there_is_no_room(client, db):
+    headers = await user(client)
+    a, b, c = [(await client.post(TASKS, json={"title": t}, headers=headers)).json() for t in "abc"]
+    # Squeeze a and b so close together that nothing fits between them
+    await db.execute(update(Task).where(Task.id == uuid.UUID(b["id"])).values(position=Decimal("1.0000001")))
+    await db.commit()
+
+    r = await move(client, headers, c, after_task_id=a["id"])
+    assert r.status_code == 200, r.text
+    tasks = (await client.get(TASKS, headers=headers)).json()["items"]
+    assert [(t["title"], Decimal(t["position"])) for t in tasks] == [
+        ("a", Decimal(1)),
+        ("c", Decimal(2)),
+        ("b", Decimal(3)),
+    ]
+
+
+async def test_many_moves_into_the_same_gap_keep_the_order(client):
+    """Each move halves the gap; once it gets too small the list is renumbered, and the order is never wrong."""
+    headers = await user(client)
+    a, b = [(await client.post(TASKS, json={"title": t}, headers=headers)).json() for t in "ab"]
+    expected = ["a", "b"]
+    for i in range(30):
+        task = (await client.post(TASKS, json={"title": f"n{i}"}, headers=headers)).json()
+        r = await move(client, headers, task, after_task_id=a["id"])  # always right after a
+        assert r.status_code == 200, r.text
+        expected.insert(1, f"n{i}")
+    assert await inbox_titles(client, headers) == expected
+
+
+async def test_move_bad_requests(client):
+    ali = await user(client)
+    work = await make_group_with_tasks(client, ali, "Work", "in work")
+    in_work = (await client.get(f"{GROUPS}/{work['id']}/tasks", headers=ali)).json()["items"][0]
+    task = (await client.post(TASKS, json={"title": "t"}, headers=ali)).json()
+    sara = await user(client, email="sara@example.com")
+    saras = (await client.post(TASKS, json={"title": "sara's"}, headers=sara)).json()
+
+    bad_after = [task["id"], str(uuid.uuid4()), saras["id"], in_work["id"]]  # itself, missing, not mine, other list
+    for after_id in bad_after:
+        r = await move(client, ali, task, after_task_id=after_id)
+        assert r.status_code == 422, after_id
+        assert r.json()["error"]["details"][0]["field"] == "after_task_id"
+
+    assert (await move(client, ali, task, group_id=str(uuid.uuid4()))).status_code == 404
+    assert (await move(client, sara, task)).status_code == 404  # not her task
+    assert (await move(client, ali, task, position=5)).status_code == 422  # unknown field
+
+    await client.patch(f"{GROUPS}/{work['id']}", json={"is_archived": True, "version": 1}, headers=ali)
+    r = await move(client, ali, task, group_id=work["id"])
+    assert r.status_code == 409
+    assert r.json()["error"]["code"] == "task_group_archived"
+    # Reordering inside an archived group is still fine: no new task joins it
+    assert (await move(client, ali, in_work)).status_code == 200
+
+    assert (await client.get(f"{TASKS}/{task['id']}", headers=ali)).json()["version"] == 1  # never changed
