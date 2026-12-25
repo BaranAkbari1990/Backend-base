@@ -3,7 +3,7 @@ import uuid
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.exceptions import NotFoundError
-from app.models.task import Task
+from app.models.task import Task, TaskStatus
 from app.models.user import User
 from app.repositories.task import TaskRepository
 from app.schemas.task import TaskCreate
@@ -19,6 +19,11 @@ class TaskService:
         if task is None:
             raise NotFoundError(f"Task {task_id} does not exist", code="task_not_found")
         return task
+
+    async def list(
+        self, current_user: User, skip: int, limit: int, status: TaskStatus | None = None
+    ) -> tuple[list[Task], int]:
+        return await self.repo.list_owned(current_user.id, skip, limit, status)
 
     async def create(self, payload: TaskCreate, current_user: User) -> Task:
         position = await self.repo.next_position(current_user.id)

@@ -1,6 +1,10 @@
 import uuid
+from datetime import UTC, datetime
 from decimal import Decimal
 
+from sqlalchemy import update
+
+from app.models.task import Task, TaskStatus
 from tests.test_api import API, login, register
 
 TASKS = f"{API}/tasks"
@@ -95,3 +99,91 @@ async def test_get_with_invalid_id(client):
     r = await client.get(f"{TASKS}/not-a-uuid", headers=headers)
     assert r.status_code == 422
     assert r.json()["error"]["details"][0]["field"] == "task_id"
+
+
+# ---------- list ----------
+
+
+async def make_tasks(client, headers, *titles):
+    return [(await client.post(TASKS, json={"title": t}, headers=headers)).json() for t in titles]
+
+
+async def test_list_my_tasks_in_order(client):
+    headers = await user(client)
+    created = await make_tasks(client, headers, "A", "B", "C")
+
+    r = await client.get(TASKS, headers=headers)
+    assert r.status_code == 200
+    page = r.json()
+    assert [t["title"] for t in page["items"]] == ["A", "B", "C"]  # by position
+    assert page["items"] == created
+    assert (page["total"], page["skip"], page["limit"]) == (3, 0, 20)
+
+
+async def test_list_shows_only_my_tasks(client):
+    ali = await user(client)
+    sara = await user(client, email="sara@example.com")
+    await make_tasks(client, ali, "Ali 1", "Ali 2")
+    await make_tasks(client, sara, "Sara 1")
+
+    page = (await client.get(TASKS, headers=sara)).json()
+    assert [t["title"] for t in page["items"]] == ["Sara 1"]
+    assert page["total"] == 1
+
+
+async def test_list_empty(client):
+    headers = await user(client)
+    assert (await client.get(TASKS, headers=headers)).json() == {"items": [], "total": 0, "skip": 0, "limit": 20}
+
+
+async def test_list_pages(client):
+    headers = await user(client)
+    await make_tasks(client, headers, "1", "2", "3", "4", "5")
+
+    first = (await client.get(TASKS, params={"limit": 2}, headers=headers)).json()
+    second = (await client.get(TASKS, params={"skip": 2, "limit": 2}, headers=headers)).json()
+    last = (await client.get(TASKS, params={"skip": 4, "limit": 2}, headers=headers)).json()
+
+    assert [t["title"] for t in first["items"]] == ["1", "2"]
+    assert [t["title"] for t in second["items"]] == ["3", "4"]
+    assert [t["title"] for t in last["items"]] == ["5"]
+    assert first["total"] == second["total"] == last["total"] == 5  # total counts all, not just this page
+
+
+async def test_list_filter_by_status(client, db):
+    headers = await user(client)
+    a, b, c = await make_tasks(client, headers, "A", "B", "C")
+    # No API to change status until piece 1.5, so set it straight in the database
+    await db.execute(update(Task).where(Task.id == uuid.UUID(b["id"])).values(status=TaskStatus.DONE))
+    await db.commit()
+
+    todo = (await client.get(TASKS, params={"status": "todo"}, headers=headers)).json()
+    done = (await client.get(TASKS, params={"status": "done"}, headers=headers)).json()
+    assert [t["title"] for t in todo["items"]] == ["A", "C"]
+    assert todo["total"] == 2
+    assert [t["title"] for t in done["items"]] == ["B"]
+    assert done["total"] == 1
+
+
+async def test_list_hides_deleted_tasks(client, db):
+    headers = await user(client)
+    a, b = await make_tasks(client, headers, "Keep", "Gone")
+    # No delete endpoint until piece 1.4, so soft-delete straight in the database
+    await db.execute(update(Task).where(Task.id == uuid.UUID(b["id"])).values(deleted_at=datetime.now(UTC)))
+    await db.commit()
+
+    page = (await client.get(TASKS, headers=headers)).json()
+    assert [t["title"] for t in page["items"]] == ["Keep"]
+    assert page["total"] == 1
+
+
+async def test_list_bad_params(client):
+    headers = await user(client)
+    for params in ({"status": "finished"}, {"limit": 0}, {"limit": 101}, {"skip": -1}):
+        r = await client.get(TASKS, params=params, headers=headers)
+        assert r.status_code == 422, params
+        assert r.json()["error"]["code"] == "validation_error"
+
+
+async def test_list_needs_login(client):
+    assert (await client.get(TASKS)).status_code == 401
