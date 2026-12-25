@@ -95,9 +95,7 @@ def error_response(
     headers: Mapping[str, str] | None = None,
 ) -> JSONResponse:
     request_id = getattr(request.state, "request_id", None)  # set by RequestIdMiddleware
-    body = ErrorResponse(
-        error=ErrorBody(code=code, message=message, details=details or [], request_id=request_id)
-    )
+    body = ErrorResponse(error=ErrorBody(code=code, message=message, details=details or [], request_id=request_id))
     all_headers = dict(headers or {})
     if request_id:
         # Also as a header: 500 responses are built outside the middleware that adds it

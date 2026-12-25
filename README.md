@@ -91,11 +91,16 @@ alembic revision --autogenerate -m "describe the change"
 alembic upgrade head
 ```
 
-## Tests
+## Tests and code checks
 
 ```bash
-pytest
+pytest                 # tests (SQLite in memory, no Postgres needed)
+ruff check . --fix     # lint, fixing what it can
+ruff format .          # format the code
+mypy app tests         # type check
 ```
+
+Settings for all three live in `pyproject.toml`. All of them should pass before every commit.
 
 ## Adding a new resource
 

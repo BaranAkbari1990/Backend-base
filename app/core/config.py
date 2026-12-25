@@ -33,7 +33,7 @@ class Settings(BaseSettings):
     JWT_ALGORITHM: str = "HS256"
     ACCESS_TOKEN_EXPIRE_MINUTES: int = 60
 
-    @computed_field
+    @computed_field  # type: ignore[prop-decorator]  # documented pydantic pattern mypy can't follow
     @property
     def DATABASE_URL(self) -> str:
         if self.DATABASE_URL_OVERRIDE:

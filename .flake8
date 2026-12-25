@@ -1,0 +1,6 @@
+# For the VS Code flake8 extension, which can't read pyproject.toml.
+# The real linter is ruff (see pyproject.toml); this only keeps the two in agreement.
+[flake8]
+max-line-length = 120
+extend-ignore = E203, E701
+per-file-ignores = tests/conftest.py:E402

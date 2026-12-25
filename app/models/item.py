@@ -17,8 +17,6 @@ class Item(Base, TimestampMixin):
     title: Mapped[str] = mapped_column(String(200), index=True, nullable=False)
     description: Mapped[str | None] = mapped_column(Text)
     price: Mapped[Decimal] = mapped_column(Numeric(10, 2), default=0, nullable=False)
-    owner_id: Mapped[int] = mapped_column(
-        ForeignKey("users.id", ondelete="CASCADE"), index=True, nullable=False
-    )
+    owner_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True, nullable=False)
 
-    owner: Mapped["User"] = relationship(back_populates="items")
+    owner: Mapped[User] = relationship(back_populates="items")

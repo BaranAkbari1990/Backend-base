@@ -3,3 +3,40 @@
 asyncio_mode = "auto"
 asyncio_default_fixture_loop_scope = "function"
 testpaths = ["tests"]
+
+# ---------- ruff: linter + formatter ----------
+[tool.ruff]
+line-length = 120
+target-version = "py314"
+
+[tool.ruff.lint]
+select = [
+    "E", "W",  # pycodestyle: basic style
+    "F",       # pyflakes: unused imports/variables, undefined names
+    "I",       # isort: import order
+    "B",       # bugbear: common bug patterns
+    "UP",      # pyupgrade: modern Python syntax
+    "SIM",     # simplify: needlessly complicated code
+    "ASYNC",   # async mistakes, e.g. blocking calls inside async def
+]
+
+[tool.ruff.lint.per-file-ignores]
+# conftest must set DATABASE_URL_OVERRIDE before the app is imported
+"tests/conftest.py" = ["E402"]
+
+# ---------- mypy: type checker ----------
+[tool.mypy]
+python_version = "3.14"
+strict = true
+plugins = ["pydantic.mypy"]
+
+[[tool.mypy.overrides]]
+# Tests don't need full type annotations
+module = "tests.*"
+disallow_untyped_defs = false
+disallow_incomplete_defs = false
+disallow_untyped_calls = false
+
+# ---------- black (VS Code formatter extension): same line length as ruff ----------
+[tool.black]
+line-length = 120

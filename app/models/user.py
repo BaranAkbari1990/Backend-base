@@ -21,6 +21,4 @@ class User(Base, TimestampMixin):
     # passive_deletes: when a user is deleted, the database removes their items
     # (items.owner_id has ON DELETE CASCADE). Without it SQLAlchemy would first lazy-load
     # the items, which async code can't do implicitly.
-    items: Mapped[list["Item"]] = relationship(
-        back_populates="owner", cascade="all, delete-orphan", passive_deletes=True
-    )
+    items: Mapped[list[Item]] = relationship(back_populates="owner", cascade="all, delete-orphan", passive_deletes=True)

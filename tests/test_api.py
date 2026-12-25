@@ -26,6 +26,7 @@ async def test_health(client):
 
 # ---------- auth ----------
 
+
 async def test_register_login_me(client):
     user = await register(client)
     assert "password" not in user and "hashed_password" not in user
@@ -81,6 +82,7 @@ async def test_inactive_user_cannot_login(client):
 
 # ---------- users ----------
 
+
 async def test_user_crud(client):
     user = await register(client)
     other = await register(client, email="sara@example.com")
@@ -118,6 +120,7 @@ async def test_deleting_user_deletes_their_items(client):
 
 
 # ---------- items ----------
+
 
 async def test_item_crud(client):
     user = await register(client)

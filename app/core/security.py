@@ -44,5 +44,5 @@ def decode_access_token(token: str) -> int | None:
         return None
     try:
         return int(payload["sub"])
-    except (KeyError, ValueError):
+    except KeyError, ValueError:
         return None
