@@ -2,10 +2,10 @@ import uuid
 from decimal import Decimal
 
 import pytest
-from sqlalchemy import select, update
+from sqlalchemy import select
 
 from app.core.exceptions import ConflictError
-from app.models.task import Task, TaskStatus
+from app.models.task import Task
 from app.repositories.task import TaskRepository
 from tests.test_api import API, login, register
 
@@ -152,12 +152,10 @@ async def test_list_pages(client):
     assert first["total"] == second["total"] == last["total"] == 5  # total counts all, not just this page
 
 
-async def test_list_filter_by_status(client, db):
+async def test_list_filter_by_status(client):
     headers = await user(client)
     a, b, c = await make_tasks(client, headers, "A", "B", "C")
-    # No API to change status until piece 1.5, so set it straight in the database
-    await db.execute(update(Task).where(Task.id == uuid.UUID(b["id"])).values(status=TaskStatus.DONE))
-    await db.commit()
+    await client.post(f"{TASKS}/{b['id']}/complete", headers=headers)
 
     todo = (await client.get(TASKS, params={"status": "todo"}, headers=headers)).json()
     done = (await client.get(TASKS, params={"status": "done"}, headers=headers)).json()
@@ -327,3 +325,72 @@ async def test_soft_delete_refuses_models_without_deleted_at(db):
 
     with pytest.raises(TypeError):
         await ItemRepository(db).soft_delete(Item(title="x", owner_id=1))
+
+
+# ---------- complete / reopen ----------
+
+
+async def test_complete_task(client):
+    headers = await user(client)
+    [task] = await make_tasks(client, headers, "Finish me")
+
+    r = await client.post(f"{TASKS}/{task['id']}/complete", headers=headers)
+    assert r.status_code == 200, r.text
+    done = r.json()
+    assert done["status"] == "done"
+    assert done["completed_at"] is not None
+    assert done["version"] == 2
+    assert done["title"] == "Finish me"  # nothing else touched
+
+
+async def test_complete_twice_changes_nothing(client):
+    headers = await user(client)
+    [task] = await make_tasks(client, headers, "Double click")
+    first = (await client.post(f"{TASKS}/{task['id']}/complete", headers=headers)).json()
+    second = await client.post(f"{TASKS}/{task['id']}/complete", headers=headers)
+
+    assert second.status_code == 200  # not an error
+    assert second.json()["completed_at"] == first["completed_at"]  # original time kept
+    assert second.json()["version"] == first["version"]  # no change, no new version
+
+
+async def test_reopen_task(client):
+    headers = await user(client)
+    [task] = await make_tasks(client, headers, "Oops, not done")
+    await client.post(f"{TASKS}/{task['id']}/complete", headers=headers)
+
+    r = await client.post(f"{TASKS}/{task['id']}/reopen", headers=headers)
+    assert r.status_code == 200
+    reopened = r.json()
+    assert reopened["status"] == "todo"
+    assert reopened["completed_at"] is None
+    assert reopened["version"] == 3
+
+
+async def test_reopen_open_task_changes_nothing(client):
+    headers = await user(client)
+    [task] = await make_tasks(client, headers, "Still open")
+    r = await client.post(f"{TASKS}/{task['id']}/reopen", headers=headers)
+    assert r.status_code == 200
+    assert (r.json()["status"], r.json()["version"]) == ("todo", 1)
+
+
+async def test_complete_bumps_version_so_old_edits_conflict(client):
+    """Completing counts as a change: an edit based on the version before it gets a 409."""
+    headers = await user(client)
+    [task] = await make_tasks(client, headers, "Edited elsewhere")
+    await client.post(f"{TASKS}/{task['id']}/complete", headers=headers)
+    r = await client.patch(f"{TASKS}/{task['id']}", json={"title": "Stale edit", "version": 1}, headers=headers)
+    assert r.status_code == 409
+
+
+async def test_complete_and_reopen_are_404_for_others_and_deleted(client):
+    ali = await user(client)
+    sara = await user(client, email="sara@example.com")
+    mine, gone = await make_tasks(client, ali, "Ali's", "Deleted")
+    await client.delete(f"{TASKS}/{gone['id']}", headers=ali)
+
+    for action in ("complete", "reopen"):
+        assert (await client.post(f"{TASKS}/{mine['id']}/{action}", headers=sara)).status_code == 404
+        assert (await client.post(f"{TASKS}/{gone['id']}/{action}", headers=ali)).status_code == 404
+    assert (await client.get(f"{TASKS}/{mine['id']}", headers=ali)).json()["status"] == "todo"  # Sara changed nothing

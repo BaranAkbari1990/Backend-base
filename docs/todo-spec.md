@@ -26,7 +26,7 @@
 - ✅ **۱.۲** `GET /tasks` (لیست، صفحه‌بندی، فیلتر `?status=`)
 - ✅ **۱.۳** `PATCH /tasks/{id}` (ویرایش جزئی با `version`)
 - ✅ **۱.۴** `DELETE /tasks/{id}` (حذف نرم)
-- ⬜ **۱.۵** `POST /tasks/{id}/complete` و `/reopen`
+- ✅ **۱.۵** `POST /tasks/{id}/complete` و `/reopen`
 
 استیج‌های بعدی وقتی شروع شوند به تکه‌ها تقسیم می‌شوند.
 

@@ -1,4 +1,5 @@
 import uuid
+from datetime import UTC, datetime
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -48,3 +49,21 @@ class TaskService:
         # get() already hides deleted tasks, so deleting twice is a 404 the second time
         task = await self.get(task_id, current_user)
         await self.repo.soft_delete(task)
+
+    async def complete(self, task_id: uuid.UUID, current_user: User) -> Task:
+        """Marks the task done and records when. Closing an already-done task changes nothing."""
+        task = await self.get(task_id, current_user)
+        if task.status == TaskStatus.DONE:
+            # Not an error: a double click or a retried request should just get the task back,
+            # with its original completed_at (and no version bump, since nothing changed).
+            return task
+        # Later stages add more here (activity log, next repeat of a recurring task); that's
+        # why closing is its own operation instead of a PATCH on status.
+        return await self.repo.update(task, {"status": TaskStatus.DONE, "completed_at": datetime.now(UTC)})
+
+    async def reopen(self, task_id: uuid.UUID, current_user: User) -> Task:
+        """Puts the task back to todo and forgets when it was completed."""
+        task = await self.get(task_id, current_user)
+        if task.status == TaskStatus.TODO:
+            return task  # already open: nothing to do
+        return await self.repo.update(task, {"status": TaskStatus.TODO, "completed_at": None})

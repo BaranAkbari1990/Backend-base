@@ -47,3 +47,15 @@ async def update_task(
 async def delete_task(task_id: uuid.UUID, service: TaskServiceDep, current_user: CurrentUser) -> None:
     """Soft delete: the task disappears from every list and lookup, but the row is kept."""
     await service.delete(task_id, current_user)
+
+
+@router.post("/{task_id}/complete", response_model=TaskRead, summary="Mark a task done")
+async def complete_task(task_id: uuid.UUID, service: TaskServiceDep, current_user: CurrentUser) -> Task:
+    """Sets status to done and completed_at to now. Already done? You get the task back unchanged."""
+    return await service.complete(task_id, current_user)
+
+
+@router.post("/{task_id}/reopen", response_model=TaskRead, summary="Reopen a task")
+async def reopen_task(task_id: uuid.UUID, service: TaskServiceDep, current_user: CurrentUser) -> Task:
+    """Sets status back to todo and clears completed_at. Already todo? Nothing changes."""
+    return await service.reopen(task_id, current_user)
