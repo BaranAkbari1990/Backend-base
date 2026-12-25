@@ -49,6 +49,12 @@ class Task(Base, TimestampMixin, SoftDeleteMixin):
     # Goes up by one on every change, so two edits can't silently overwrite each other
     version: Mapped[int] = mapped_column(Integer, default=1, nullable=False)
     owner_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), nullable=False)
+    # null = not in any group (the "inbox"). Indexed, because "tasks of group X" is a common query.
+    group_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("task_groups.id", ondelete="SET NULL", name="fk_tasks_group_id_task_groups"),
+        index=True,
+        default=None,
+    )
 
     # SQLAlchemy now manages `version` itself: every UPDATE becomes
     #   UPDATE tasks SET ..., version = 3 WHERE id = ? AND version = 2

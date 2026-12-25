@@ -58,5 +58,6 @@ class TaskRead(BaseModel):
     position: Decimal
     version: int
     owner_id: int
+    group_id: uuid.UUID | None
     created_at: datetime
     updated_at: datetime

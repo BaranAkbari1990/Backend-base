@@ -2,6 +2,7 @@ from datetime import UTC, datetime
 from typing import Any
 
 from sqlalchemy import Select, func, inspect, select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm.exc import StaleDataError
 
@@ -39,16 +40,8 @@ class BaseRepository[ModelT: Base]:
         rows = await self.db.scalars(stmt.order_by(*inspect(self.model).primary_key).offset(skip).limit(limit))
         return list(rows.all()), total
 
-    async def create(self, data: dict[str, Any]) -> ModelT:
-        obj = self.model(**data)
-        self.db.add(obj)  # add() only marks the object; nothing is sent yet, so no await
-        await self.db.commit()
-        await self.db.refresh(obj)
-        return obj
-
-    async def update(self, obj: ModelT, data: dict[str, Any]) -> ModelT:
-        for field, value in data.items():
-            setattr(obj, field, value)
+    async def _commit(self) -> None:
+        """Commit, turning "the database refused it" errors into clean 409s instead of 500s."""
         try:
             await self.db.commit()
         except StaleDataError as exc:
@@ -58,6 +51,23 @@ class BaseRepository[ModelT: Base]:
                 "This was changed by someone else in the meantime. Load it again and retry.",
                 code="version_conflict",
             ) from exc
+        except IntegrityError as exc:
+            # A unique rule in the database said no (e.g. two sign-ups with one email at the same
+            # moment). Services check first and give a specific error; this catches the race.
+            await self.db.rollback()
+            raise ConflictError("This conflicts with existing data", code="conflict") from exc
+
+    async def create(self, data: dict[str, Any]) -> ModelT:
+        obj = self.model(**data)
+        self.db.add(obj)  # add() only marks the object; nothing is sent yet, so no await
+        await self._commit()
+        await self.db.refresh(obj)
+        return obj
+
+    async def update(self, obj: ModelT, data: dict[str, Any]) -> ModelT:
+        for field, value in data.items():
+            setattr(obj, field, value)
+        await self._commit()
         await self.db.refresh(obj)
         return obj
 

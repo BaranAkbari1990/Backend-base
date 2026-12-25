@@ -10,6 +10,7 @@ from app.models.user import User
 from app.services.auth import AuthService
 from app.services.item import ItemService
 from app.services.task import TaskService
+from app.services.task_group import TaskGroupService
 from app.services.user import UserService
 
 DbSession = Annotated[AsyncSession, Depends(get_db)]
@@ -34,10 +35,15 @@ async def get_task_service(db: DbSession) -> TaskService:
     return TaskService(db)
 
 
+async def get_task_group_service(db: DbSession) -> TaskGroupService:
+    return TaskGroupService(db)
+
+
 AuthServiceDep = Annotated[AuthService, Depends(get_auth_service)]
 UserServiceDep = Annotated[UserService, Depends(get_user_service)]
 ItemServiceDep = Annotated[ItemService, Depends(get_item_service)]
 TaskServiceDep = Annotated[TaskService, Depends(get_task_service)]
+TaskGroupServiceDep = Annotated[TaskGroupService, Depends(get_task_group_service)]
 
 
 async def get_current_user(token: Annotated[str, Depends(oauth2_scheme)], auth: AuthServiceDep) -> User:
