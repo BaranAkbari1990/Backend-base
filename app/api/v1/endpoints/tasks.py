@@ -5,7 +5,7 @@ from fastapi import APIRouter, status
 from app.api.deps import CurrentUser, PaginationDep, TaskServiceDep
 from app.models.task import Task, TaskStatus
 from app.schemas.common import Page
-from app.schemas.task import TaskCreate, TaskRead
+from app.schemas.task import TaskCreate, TaskRead, TaskUpdate
 
 # Every route needs login, and each user only ever sees their own tasks.
 router = APIRouter(prefix="/tasks", tags=["tasks"])
@@ -33,3 +33,11 @@ async def list_tasks(
 @router.get("/{task_id}", response_model=TaskRead, summary="Get one task")
 async def get_task(task_id: uuid.UUID, service: TaskServiceDep, current_user: CurrentUser) -> Task:
     return await service.get(task_id, current_user)
+
+
+@router.patch("/{task_id}", response_model=TaskRead, summary="Change a task")
+async def update_task(
+    task_id: uuid.UUID, payload: TaskUpdate, service: TaskServiceDep, current_user: CurrentUser
+) -> Task:
+    """Send only the fields to change plus the `version` you loaded. 409 if the task changed since."""
+    return await service.update(task_id, payload, current_user)

@@ -3,7 +3,7 @@ from datetime import datetime
 from decimal import Decimal
 from typing import Annotated
 
-from pydantic import BaseModel, ConfigDict, Field, StringConstraints
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints, field_validator
 
 from app.models.task import TaskStatus
 
@@ -21,6 +21,30 @@ class TaskCreate(BaseModel):
 
     title: Title
     description: Description | None = None
+
+
+class TaskUpdate(BaseModel):
+    """PATCH body: send only what you want to change, plus the version you last saw.
+
+    Leaving a field out keeps it. Sending "description": null clears the description.
+    Status can't be changed here: closing and reopening a task are their own endpoints.
+    """
+
+    # Unknown fields (like "status" or "owner_id") are an error, not silently ignored,
+    # so a client finds out at once that the change didn't happen.
+    model_config = ConfigDict(extra="forbid")
+
+    title: Title | None = None
+    description: Description | None = None
+    version: int = Field(ge=1, description="The task's version when you loaded it")
+
+    @field_validator("title")
+    @classmethod
+    def title_not_null(cls, value: str | None) -> str:
+        # Leaving title out is fine (unchanged), but a task can't have no title at all
+        if value is None:
+            raise ValueError("title can't be null; leave it out to keep the current title")
+        return value
 
 
 class TaskRead(BaseModel):

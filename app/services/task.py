@@ -2,11 +2,11 @@ import uuid
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.exceptions import NotFoundError
+from app.core.exceptions import ConflictError, NotFoundError
 from app.models.task import Task, TaskStatus
 from app.models.user import User
 from app.repositories.task import TaskRepository
-from app.schemas.task import TaskCreate
+from app.schemas.task import TaskCreate, TaskUpdate
 
 
 class TaskService:
@@ -28,3 +28,18 @@ class TaskService:
     async def create(self, payload: TaskCreate, current_user: User) -> Task:
         position = await self.repo.next_position(current_user.id)
         return await self.repo.create({**payload.model_dump(), "owner_id": current_user.id, "position": position})
+
+    async def update(self, task_id: uuid.UUID, payload: TaskUpdate, current_user: User) -> Task:
+        task = await self.get(task_id, current_user)
+        if payload.version != task.version:
+            # The client edited an old copy: refuse instead of overwriting newer changes
+            raise ConflictError(
+                f"Task was changed since you loaded it (you have version {payload.version}, "
+                f"the current one is {task.version}). Load it again and retry.",
+                code="version_conflict",
+            )
+        # exclude_unset: only the fields the client actually sent, so "left out" != "null"
+        changes = payload.model_dump(exclude_unset=True, exclude={"version"})
+        # SQLAlchemy raises the version by one itself; if another request saved in the
+        # tiny gap since our check, the repository turns that into the same 409.
+        return await self.repo.update(task, changes)

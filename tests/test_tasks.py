@@ -2,9 +2,12 @@ import uuid
 from datetime import UTC, datetime
 from decimal import Decimal
 
+import pytest
 from sqlalchemy import update
 
+from app.core.exceptions import ConflictError
 from app.models.task import Task, TaskStatus
+from app.repositories.task import TaskRepository
 from tests.test_api import API, login, register
 
 TASKS = f"{API}/tasks"
@@ -187,3 +190,89 @@ async def test_list_bad_params(client):
 
 async def test_list_needs_login(client):
     assert (await client.get(TASKS)).status_code == 401
+
+
+# ---------- update (PATCH) ----------
+
+
+async def test_update_only_changes_what_was_sent(client):
+    headers = await user(client)
+    [task] = await make_tasks(client, headers, "Old title")
+    await client.patch(f"{TASKS}/{task['id']}", json={"description": "notes", "version": 1}, headers=headers)
+
+    r = await client.patch(f"{TASKS}/{task['id']}", json={"title": "  New title  ", "version": 2}, headers=headers)
+    assert r.status_code == 200, r.text
+    updated = r.json()
+    assert updated["title"] == "New title"  # trimmed, like on create
+    assert updated["description"] == "notes"  # not sent, so kept
+    assert updated["version"] == 3  # +1 per change
+    assert updated["position"] == task["position"]
+
+
+async def test_update_null_clears_description(client):
+    headers = await user(client)
+    task = (await client.post(TASKS, json={"title": "T", "description": "notes"}, headers=headers)).json()
+    r = await client.patch(f"{TASKS}/{task['id']}", json={"description": None, "version": 1}, headers=headers)
+    assert r.json()["description"] is None
+
+
+async def test_update_with_old_version_is_409(client):
+    """Phone and laptop both load version 1; the phone saves first; the laptop must not overwrite it."""
+    headers = await user(client)
+    [task] = await make_tasks(client, headers, "Shared")
+
+    phone = await client.patch(f"{TASKS}/{task['id']}", json={"title": "From phone", "version": 1}, headers=headers)
+    laptop = await client.patch(f"{TASKS}/{task['id']}", json={"title": "From laptop", "version": 1}, headers=headers)
+
+    assert phone.status_code == 200
+    assert laptop.status_code == 409
+    assert laptop.json()["error"]["code"] == "version_conflict"
+    current = (await client.get(f"{TASKS}/{task['id']}", headers=headers)).json()
+    assert (current["title"], current["version"]) == ("From phone", 2)  # phone's change survived
+
+
+async def test_update_race_in_the_database_is_409_too(client, db):
+    """Both requests pass the version check, then save at the same moment: the database catches it."""
+    headers = await user(client)
+    [task] = await make_tasks(client, headers, "Race")
+    repo = TaskRepository(db)
+    slow = await repo.get(uuid.UUID(task["id"]))  # request A has loaded version 1 ...
+    assert slow is not None
+
+    # ... request B saves first (version becomes 2) ...
+    await client.patch(f"{TASKS}/{task['id']}", json={"title": "B wins", "version": 1}, headers=headers)
+
+    # ... then A saves its copy of version 1: UPDATE ... WHERE version = 1 matches nothing
+    with pytest.raises(ConflictError) as err:
+        await repo.update(slow, {"title": "A loses"})
+    assert err.value.code == "version_conflict"
+    current = (await client.get(f"{TASKS}/{task['id']}", headers=headers)).json()
+    assert current["title"] == "B wins"
+
+
+async def test_update_validation(client):
+    headers = await user(client)
+    [task] = await make_tasks(client, headers, "T")
+    url = f"{TASKS}/{task['id']}"
+    bad_bodies = [
+        {"title": "x"},  # no version
+        {"title": None, "version": 1},  # a task must have a title
+        {"title": "   ", "version": 1},
+        {"title": "x" * 201, "version": 1},
+        {"status": "done", "version": 1},  # status has its own endpoints
+        {"owner_id": 2, "version": 1},
+        {"title": "x", "version": 0},
+    ]
+    for body in bad_bodies:
+        r = await client.patch(url, json=body, headers=headers)
+        assert r.status_code == 422, body
+    assert (await client.get(url, headers=headers)).json()["version"] == 1  # nothing changed
+
+
+async def test_update_someone_elses_task_is_404(client):
+    ali = await user(client)
+    sara = await user(client, email="sara@example.com")
+    [task] = await make_tasks(client, ali, "Ali's")
+    r = await client.patch(f"{TASKS}/{task['id']}", json={"title": "Hacked", "version": 1}, headers=sara)
+    assert r.status_code == 404
+    assert (await client.get(f"{TASKS}/{task['id']}", headers=ali)).json()["title"] == "Ali's"

@@ -46,6 +46,12 @@ class Task(Base, TimestampMixin, SoftDeleteMixin):
     completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     # Decimal so a task can later be moved between two others: (1 + 2) / 2 = 1.5, no renumbering
     position: Mapped[Decimal] = mapped_column(Numeric(20, 10), nullable=False)
-    # Goes up on every change; used in piece 1.3 so two edits can't silently overwrite each other
+    # Goes up by one on every change, so two edits can't silently overwrite each other
     version: Mapped[int] = mapped_column(Integer, default=1, nullable=False)
     owner_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), nullable=False)
+
+    # SQLAlchemy now manages `version` itself: every UPDATE becomes
+    #   UPDATE tasks SET ..., version = 3 WHERE id = ? AND version = 2
+    # If someone else changed the row in between, no row matches, and SQLAlchemy raises
+    # StaleDataError instead of overwriting their change (BaseRepository turns that into a 409).
+    __mapper_args__ = {"version_id_col": version}

@@ -2,7 +2,9 @@ from typing import Any
 
 from sqlalchemy import Select, func, inspect, select
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm.exc import StaleDataError
 
+from app.core.exceptions import ConflictError
 from app.db.base import Base, SoftDeleteMixin
 
 
@@ -46,7 +48,15 @@ class BaseRepository[ModelT: Base]:
     async def update(self, obj: ModelT, data: dict[str, Any]) -> ModelT:
         for field, value in data.items():
             setattr(obj, field, value)
-        await self.db.commit()
+        try:
+            await self.db.commit()
+        except StaleDataError as exc:
+            # Only for models with a version column: someone saved a newer version first
+            await self.db.rollback()
+            raise ConflictError(
+                "This was changed by someone else in the meantime. Load it again and retry.",
+                code="version_conflict",
+            ) from exc
         await self.db.refresh(obj)
         return obj
 
