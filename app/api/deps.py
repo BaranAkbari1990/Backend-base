@@ -6,6 +6,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
 from app.db.session import get_db
+from app.integrations.groq import GroqClient, get_http_client
 from app.models.user import User
 from app.services.auth import AuthService
 from app.services.item import ItemService
@@ -38,6 +39,12 @@ async def get_task_service(db: DbSession) -> TaskService:
 async def get_task_group_service(db: DbSession) -> TaskGroupService:
     return TaskGroupService(db)
 
+
+async def get_groq() -> GroqClient:
+    return GroqClient(get_http_client())
+
+
+GroqDep = Annotated[GroqClient, Depends(get_groq)]
 
 AuthServiceDep = Annotated[AuthService, Depends(get_auth_service)]
 UserServiceDep = Annotated[UserService, Depends(get_user_service)]

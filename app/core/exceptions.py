@@ -58,6 +58,16 @@ class UnprocessableError(AppError):
     code = "validation_error"
 
 
+class PayloadTooLargeError(AppError):
+    status_code = status.HTTP_413_CONTENT_TOO_LARGE
+    code = "payload_too_large"
+
+
+class TooManyRequestsError(AppError):
+    status_code = status.HTTP_429_TOO_MANY_REQUESTS
+    code = "too_many_requests"
+
+
 class UnauthorizedError(AppError):
     """Not logged in, or the token is invalid."""
 
@@ -110,7 +120,24 @@ def error_response(
     return JSONResponse(status_code=status_code, content=body.model_dump(), headers=all_headers)
 
 
+def _log_rejected(request: Request, status_code: int, code: str, details: list[ErrorDetail]) -> None:
+    """Writes why a request was refused, so a 4xx can be explained from the logs alone.
+
+    Only the error code and the field names/issues: never the request body, so no passwords or files.
+    """
+    reasons = "; ".join(f"{d.field}: {d.issue}" for d in details)
+    logger.info(
+        "Rejected %s %s -> %s %s%s",
+        request.method,
+        request.url.path,
+        status_code,
+        code,
+        f" ({reasons})" if reasons else "",
+    )
+
+
 async def app_error_handler(request: Request, exc: AppError) -> JSONResponse:
+    _log_rejected(request, exc.status_code, exc.code, exc.details)
     return error_response(request, exc.status_code, exc.code, exc.message, exc.details, exc.headers)
 
 
@@ -122,6 +149,7 @@ async def validation_error_handler(request: Request, exc: RequestValidationError
         if loc and loc[0] in ("body", "query", "path", "header", "cookie"):
             loc = loc[1:]
         details.append(ErrorDetail(field=".".join(loc) or "body", issue=err["msg"]))
+    _log_rejected(request, status.HTTP_422_UNPROCESSABLE_CONTENT, "validation_error", details)
     return error_response(
         request, status.HTTP_422_UNPROCESSABLE_CONTENT, "validation_error", "Request is not valid", details
     )
