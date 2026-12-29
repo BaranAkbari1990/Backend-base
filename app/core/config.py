@@ -1,7 +1,7 @@
 from functools import lru_cache
 from urllib.parse import quote_plus
 
-from pydantic import SecretStr, computed_field
+from pydantic import computed_field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -32,15 +32,6 @@ class Settings(BaseSettings):
     SECRET_KEY: str = "change-me-in-env"
     JWT_ALGORITHM: str = "HS256"
     ACCESS_TOKEN_EXPIRE_MINUTES: int = 60
-
-    # Groq (AI for the voice assistant). The key goes in .env only. Without it the voice
-    # endpoints answer 503, and everything else keeps working.
-    GROQ_API_KEY: SecretStr | None = None
-    GROQ_BASE_URL: str = "https://api.groq.com/openai/v1"
-    GROQ_STT_MODEL: str = "whisper-large-v3-turbo"  # speech to text
-    GROQ_CHAT_MODEL: str = "openai/gpt-oss-120b"  # the model that decides what to do (stage V.2)
-    GROQ_TIMEOUT_SECONDS: float = 30
-    VOICE_MAX_UPLOAD_MB: int = 25
 
     @computed_field  # type: ignore[prop-decorator]  # documented pydantic pattern mypy can't follow
     @property

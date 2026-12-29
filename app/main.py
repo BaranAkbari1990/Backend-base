@@ -10,7 +10,6 @@ from app.core.exceptions import register_exception_handlers
 from app.core.logging import setup_logging
 from app.core.request_id import RequestIdMiddleware
 from app.db.session import engine
-from app.integrations.groq import close_http_client
 from app.schemas.common import ErrorResponse
 
 
@@ -18,7 +17,6 @@ from app.schemas.common import ErrorResponse
 async def lifespan(_: FastAPI) -> AsyncIterator[None]:
     yield  # the app runs here
     await engine.dispose()  # on shutdown, close every pooled DB connection cleanly
-    await close_http_client()  # and the connections to Groq
 
 
 def create_app() -> FastAPI:
