@@ -28,11 +28,6 @@ class Settings(BaseSettings):
 
     CORS_ORIGINS: str = ""
 
-    # JWT: SECRET_KEY must be a long random string in every real environment
-    SECRET_KEY: str = "change-me-in-env"
-    JWT_ALGORITHM: str = "HS256"
-    ACCESS_TOKEN_EXPIRE_MINUTES: int = 60
-
     @computed_field  # type: ignore[prop-decorator]  # documented pydantic pattern mypy can't follow
     @property
     def DATABASE_URL(self) -> str:

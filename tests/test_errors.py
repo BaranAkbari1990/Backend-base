@@ -4,7 +4,7 @@ from httpx import ASGITransport, AsyncClient
 
 from app.db.session import get_db
 from app.main import app
-from tests.test_api import API, login, register
+from tests.test_api import API
 
 
 def assert_error_shape(r, status: int, code: str):
@@ -17,45 +17,24 @@ def assert_error_shape(r, status: int, code: str):
 
 
 async def test_app_error(client):
-    await register(client)
-    headers = await login(client)
     missing = "01a2bd14-0000-7000-8000-000000000000"
-    err = assert_error_shape(await client.get(f"{API}/tasks/{missing}", headers=headers), 404, "task_not_found")
-    assert err["message"] == f"Task {missing} does not exist"
+    err = assert_error_shape(await client.get(f"{API}/tasks/{missing}"), 404, "task_not_found")
+    assert err["message"] == "Task does not exist"
     assert err["details"] == []
 
 
-async def test_conflict_has_specific_code(client):
-    await register(client)
-    r = await client.post(f"{API}/auth/register", json={"email": "ali@example.com", "password": "secret123"})
-    assert_error_shape(r, 409, "email_taken")
+async def test_database_conflict_is_409(client):
+    # This group doesn't exist, so the database refuses the task
+    r = await client.post(f"{API}/tasks", json={"title": "x", "group_id": "01a2bd14-0000-7000-8000-000000000000"})
+    assert_error_shape(r, 409, "conflict")
 
 
 async def test_validation_error_lists_each_field(client):
-    r = await client.post(f"{API}/auth/register", json={"email": "bad", "password": "short"})
+    r = await client.post(f"{API}/task-groups", json={"name": "", "color": "red"})
     err = assert_error_shape(r, 422, "validation_error")
     fields = {d["field"] for d in err["details"]}
-    assert fields == {"email", "password"}  # "body." prefix is dropped
+    assert fields == {"name", "color"}  # "body." prefix is dropped
     assert all(d["issue"] for d in err["details"])
-
-
-async def test_query_param_validation(client):
-    await register(client)
-    headers = await login(client)
-    r = await client.get(f"{API}/tasks", params={"limit": 1000}, headers=headers)
-    err = assert_error_shape(r, 422, "validation_error")
-    assert err["details"][0]["field"] == "limit"
-
-
-async def test_missing_token_keeps_www_authenticate_header(client):
-    r = await client.get(f"{API}/auth/me")
-    assert_error_shape(r, 401, "unauthorized")
-    assert r.headers["www-authenticate"] == "Bearer"
-
-
-async def test_bad_token_code(client):
-    r = await client.get(f"{API}/auth/me", headers={"Authorization": "Bearer nope"})
-    assert_error_shape(r, 401, "invalid_token")
 
 
 async def test_unknown_route_and_wrong_method(client):

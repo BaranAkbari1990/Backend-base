@@ -37,6 +37,13 @@ disallow_untyped_defs = false
 disallow_incomplete_defs = false
 disallow_untyped_calls = false
 
+[[tool.mypy.overrides]]
+# Endpoints stay short: no return types needed
+module = "app.api.v1.endpoints.*"
+disallow_untyped_defs = false
+disallow_incomplete_defs = false
+disallow_untyped_calls = false
+
 # ---------- black (VS Code formatter extension): same line length as ruff ----------
 [tool.black]
 line-length = 120

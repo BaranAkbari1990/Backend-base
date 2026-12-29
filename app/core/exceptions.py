@@ -4,8 +4,8 @@ Every error leaves the API in one shape (see ErrorResponse in schemas/common.py)
 
     {"error": {"code": "...", "message": "...", "details": [...], "request_id": "..."}}
 
-Services raise AppError subclasses. The handlers at the bottom turn those, FastAPI's own
-validation errors, HTTP errors (unknown route, missing token) and unexpected crashes into
+Endpoints raise AppError subclasses. The handlers at the bottom turn those, FastAPI's own
+validation errors, HTTP errors (unknown route) and unexpected crashes into
 that shape, so a client only ever needs one way to read an error.
 """
 
@@ -15,6 +15,7 @@ from collections.abc import Mapping
 from fastapi import FastAPI, Request, status
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
+from sqlalchemy.exc import IntegrityError
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from app.schemas.common import ErrorBody, ErrorDetail, ErrorResponse
@@ -31,7 +32,6 @@ class AppError(Exception):
 
     status_code = status.HTTP_400_BAD_REQUEST
     code = "bad_request"
-    headers: dict[str, str] | None = None
 
     def __init__(self, message: str, *, code: str | None = None, details: list[ErrorDetail] | None = None):
         super().__init__(message)
@@ -46,33 +46,6 @@ class NotFoundError(AppError):
     code = "not_found"
 
 
-class ConflictError(AppError):
-    status_code = status.HTTP_409_CONFLICT
-    code = "conflict"
-
-
-class UnprocessableError(AppError):
-    """The request has the right shape, but what it points to is wrong (e.g. ids that don't exist)."""
-
-    status_code = status.HTTP_422_UNPROCESSABLE_CONTENT
-    code = "validation_error"
-
-
-class UnauthorizedError(AppError):
-    """Not logged in, or the token is invalid."""
-
-    status_code = status.HTTP_401_UNAUTHORIZED
-    code = "unauthorized"
-    headers = {"WWW-Authenticate": "Bearer"}
-
-
-class ForbiddenError(AppError):
-    """Logged in, but not allowed to do this."""
-
-    status_code = status.HTTP_403_FORBIDDEN
-    code = "forbidden"
-
-
 class ServiceUnavailableError(AppError):
     """We are fine, but something we depend on (e.g. the database) is not. Try again later."""
 
@@ -82,7 +55,7 @@ class ServiceUnavailableError(AppError):
 
 # ---------- turning errors into responses ----------
 
-# Codes for errors FastAPI/Starlette raise themselves (unknown route, missing token, ...)
+# Codes for errors FastAPI/Starlette raise themselves (unknown route, wrong method, ...)
 _HTTP_CODES = {
     400: "bad_request",
     401: "unauthorized",
@@ -128,7 +101,7 @@ def _log_rejected(request: Request, status_code: int, code: str, details: list[E
 
 async def app_error_handler(request: Request, exc: AppError) -> JSONResponse:
     _log_rejected(request, exc.status_code, exc.code, exc.details)
-    return error_response(request, exc.status_code, exc.code, exc.message, exc.details, exc.headers)
+    return error_response(request, exc.status_code, exc.code, exc.message, exc.details)
 
 
 async def validation_error_handler(request: Request, exc: RequestValidationError) -> JSONResponse:
@@ -143,6 +116,12 @@ async def validation_error_handler(request: Request, exc: RequestValidationError
     return error_response(
         request, status.HTTP_422_UNPROCESSABLE_CONTENT, "validation_error", "Request is not valid", details
     )
+
+
+async def integrity_error_handler(request: Request, exc: IntegrityError) -> JSONResponse:
+    # The database refused the data, e.g. a group_id that doesn't exist
+    _log_rejected(request, status.HTTP_409_CONFLICT, "conflict", [])
+    return error_response(request, status.HTTP_409_CONFLICT, "conflict", "This conflicts with existing data")
 
 
 async def http_error_handler(request: Request, exc: StarletteHTTPException) -> JSONResponse:
@@ -161,5 +140,6 @@ async def unhandled_error_handler(request: Request, exc: Exception) -> JSONRespo
 def register_exception_handlers(app: FastAPI) -> None:
     app.add_exception_handler(AppError, app_error_handler)  # type: ignore[arg-type]
     app.add_exception_handler(RequestValidationError, validation_error_handler)  # type: ignore[arg-type]
+    app.add_exception_handler(IntegrityError, integrity_error_handler)  # type: ignore[arg-type]
     app.add_exception_handler(StarletteHTTPException, http_error_handler)  # type: ignore[arg-type]
     app.add_exception_handler(Exception, unhandled_error_handler)

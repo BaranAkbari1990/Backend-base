@@ -21,7 +21,7 @@ async def test_each_request_gets_a_different_id(client):
 
 
 async def test_error_body_and_header_share_the_id(client):
-    r = await client.get(f"{API}/auth/me")
+    r = await client.get(f"{API}/no-such-route")
     assert r.json()["error"]["request_id"] == r.headers["x-request-id"]
     assert r.headers.get_list("x-request-id") == [r.headers["x-request-id"]]  # not added twice
 
