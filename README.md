@@ -14,7 +14,7 @@ app/
 ├── db/
 │   ├── base.py             # SQLAlchemy Base + created_at/updated_at mixin
 │   └── session.py          # Engine, session, get_db dependency
-├── models/                 # Database tables (User, Item)
+├── models/                 # Database tables (User, Task, TaskGroup)
 ├── schemas/                # Pydantic request/response models
 ├── repositories/           # Database access (generic CRUD in base.py)
 ├── services/               # Business rules (duplicate email, owner exists, ...)
@@ -22,7 +22,7 @@ app/
     ├── deps.py             # Shared dependencies (DB session, services, pagination)
     └── v1/
         ├── router.py
-        └── endpoints/      # health.py, auth.py, users.py, items.py
+        └── endpoints/      # health.py, auth.py, users.py, tasks.py, task_groups.py
 alembic/                    # Database migrations
 tests/                      # Pytest tests (run on SQLite, no Postgres needed)
 ```
@@ -75,12 +75,22 @@ Settings in `.env`: `SECRET_KEY` (a long random string, never commit it), `JWT_A
 | GET    | `/api/v1/users`          | 🔒 List users (`?skip=0&limit=20`)            |
 | GET    | `/api/v1/users/{id}`     | 🔒 Get one user                               |
 | PATCH  | `/api/v1/users/{id}`     | 🔒 Update **your own** account                |
-| DELETE | `/api/v1/users/{id}`     | 🔒 Delete **your own** account (and items)    |
-| POST   | `/api/v1/items`          | 🔒 Create an item (you become the owner)      |
-| GET    | `/api/v1/items`          | 🔒 List items (`?owner_id=` filter)           |
-| GET    | `/api/v1/items/{id}`     | 🔒 Get one item                               |
-| PATCH  | `/api/v1/items/{id}`     | 🔒 Update **your own** item                   |
-| DELETE | `/api/v1/items/{id}`     | 🔒 Delete **your own** item                   |
+| DELETE | `/api/v1/users/{id}`     | 🔒 Delete **your own** account (and its tasks) |
+| POST   | `/api/v1/tasks`                       | 🔒 Create a task (optionally in a group)        |
+| GET    | `/api/v1/tasks`                       | 🔒 List your tasks (`?status=` filter)          |
+| GET    | `/api/v1/tasks/{id}`                  | 🔒 Get one of your tasks                        |
+| PATCH  | `/api/v1/tasks/{id}`                  | 🔒 Update a task (send its `version`)           |
+| DELETE | `/api/v1/tasks/{id}`                  | 🔒 Delete a task (soft delete)                  |
+| POST   | `/api/v1/tasks/{id}/complete`         | 🔒 Mark as done                                 |
+| POST   | `/api/v1/tasks/{id}/reopen`           | 🔒 Mark as not done again                       |
+| POST   | `/api/v1/tasks/{id}/move`             | 🔒 Move within or between lists                 |
+| POST   | `/api/v1/task-groups`                 | 🔒 Create a task group (list)                   |
+| GET    | `/api/v1/task-groups`                 | 🔒 List your groups, with task counts           |
+| GET    | `/api/v1/task-groups/{id}`            | 🔒 Get one group                                |
+| PATCH  | `/api/v1/task-groups/{id}`            | 🔒 Rename, recolour or archive a group          |
+| DELETE | `/api/v1/task-groups/{id}`            | 🔒 Delete a group (`?on_tasks=unassign\|delete`) |
+| GET    | `/api/v1/task-groups/{id}/tasks`      | 🔒 List the tasks in a group                    |
+| POST   | `/api/v1/task-groups/{id}/tasks`      | 🔒 Add many tasks to a group at once            |
 
 ## Migrations
 

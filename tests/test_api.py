@@ -1,9 +1,11 @@
 from datetime import UTC, datetime, timedelta
 
 import jwt
+from sqlalchemy import func, select
 
 from app.core.config import settings
 from app.core.security import create_access_token
+from app.models.task import Task
 
 API = "/api/v1"
 
@@ -51,7 +53,7 @@ async def test_login_wrong_credentials(client):
 async def test_protected_routes_need_token(client):
     assert (await client.get(f"{API}/auth/me")).status_code == 401
     assert (await client.get(f"{API}/users")).status_code == 401
-    assert (await client.post(f"{API}/items", json={"title": "X"})).status_code == 401
+    assert (await client.post(f"{API}/tasks", json={"title": "X"})).status_code == 401
     bad = {"Authorization": "Bearer not-a-real-token"}
     assert (await client.get(f"{API}/auth/me", headers=bad)).status_code == 401
 
@@ -109,48 +111,14 @@ async def test_user_crud(client):
     assert (await client.get(f"{API}/auth/me", headers=headers)).status_code == 401  # deleted user's token is dead
 
 
-async def test_deleting_user_deletes_their_items(client):
+async def test_deleting_user_deletes_their_tasks(client, db):
     user = await register(client)
-    await register(client, email="sara@example.com")
-    ali, sara = await login(client), await login(client, email="sara@example.com")
+    ali = await login(client)
+    await client.post(f"{API}/tasks", json={"title": "Buy milk"}, headers=ali)
 
-    item = (await client.post(f"{API}/items", json={"title": "Book"}, headers=ali)).json()
     assert (await client.delete(f"{API}/users/{user['id']}", headers=ali)).status_code == 204
-    assert (await client.get(f"{API}/items/{item['id']}", headers=sara)).status_code == 404
-
-
-# ---------- items ----------
-
-
-async def test_item_crud(client):
-    user = await register(client)
-    headers = await login(client)
-
-    r = await client.post(f"{API}/items", json={"title": "Book", "price": "12.50"}, headers=headers)
-    assert r.status_code == 201, r.text
-    item = r.json()
-    assert item["owner_id"] == user["id"]  # owner comes from the token
-
-    r = await client.get(f"{API}/items", params={"owner_id": user["id"]}, headers=headers)
-    assert r.json()["total"] == 1
-
-    r = await client.patch(f"{API}/items/{item['id']}", json={"price": "20"}, headers=headers)
-    assert r.json()["price"] == "20.00"
-
-    assert (await client.delete(f"{API}/items/{item['id']}", headers=headers)).status_code == 204
-    assert (await client.get(f"{API}/items/{item['id']}", headers=headers)).status_code == 404
-
-
-async def test_cannot_change_others_items(client):
-    await register(client)
-    await register(client, email="sara@example.com")
-    ali, sara = await login(client), await login(client, email="sara@example.com")
-
-    item = (await client.post(f"{API}/items", json={"title": "Ali's book"}, headers=ali)).json()
-    assert (await client.get(f"{API}/items/{item['id']}", headers=sara)).status_code == 200  # can read
-    r = await client.patch(f"{API}/items/{item['id']}", json={"title": "mine"}, headers=sara)
-    assert r.status_code == 403
-    assert (await client.delete(f"{API}/items/{item['id']}", headers=sara)).status_code == 403
+    # The database removed the task too (tasks.owner_id has ON DELETE CASCADE)
+    assert (await db.execute(select(func.count()).select_from(Task))).scalar_one() == 0
 
 
 async def test_validation(client):

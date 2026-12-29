@@ -19,8 +19,9 @@ def assert_error_shape(r, status: int, code: str):
 async def test_app_error(client):
     await register(client)
     headers = await login(client)
-    err = assert_error_shape(await client.get(f"{API}/items/999", headers=headers), 404, "item_not_found")
-    assert err["message"] == "Item 999 not found"
+    missing = "01a2bd14-0000-7000-8000-000000000000"
+    err = assert_error_shape(await client.get(f"{API}/tasks/{missing}", headers=headers), 404, "task_not_found")
+    assert err["message"] == f"Task {missing} does not exist"
     assert err["details"] == []
 
 
@@ -41,7 +42,7 @@ async def test_validation_error_lists_each_field(client):
 async def test_query_param_validation(client):
     await register(client)
     headers = await login(client)
-    r = await client.get(f"{API}/items", params={"limit": 1000}, headers=headers)
+    r = await client.get(f"{API}/tasks", params={"limit": 1000}, headers=headers)
     err = assert_error_shape(r, 422, "validation_error")
     assert err["details"][0]["field"] == "limit"
 

@@ -26,7 +26,7 @@ class AppError(Exception):
     """Base class for errors the app raises on purpose.
 
     `code` is a short snake_case id that clients can rely on. Each subclass has a general
-    default; pass a more specific one when it helps: NotFoundError("...", code="item_not_found").
+    default; pass a more specific one when it helps: NotFoundError("...", code="task_not_found").
     """
 
     status_code = status.HTTP_400_BAD_REQUEST

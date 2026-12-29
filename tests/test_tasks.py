@@ -320,11 +320,11 @@ async def test_new_task_position_ignores_deleted_ones(client):
 
 
 async def test_soft_delete_refuses_models_without_deleted_at(db):
-    from app.models.item import Item
-    from app.repositories.item import ItemRepository
+    from app.models.user import User
+    from app.repositories.user import UserRepository
 
     with pytest.raises(TypeError):
-        await ItemRepository(db).soft_delete(Item(title="x", owner_id=1))
+        await UserRepository(db).soft_delete(User(email="x@example.com", hashed_password="x"))
 
 
 # ---------- complete / reopen ----------
